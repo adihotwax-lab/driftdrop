@@ -294,8 +294,9 @@ func (d *devices) online(dev *device) bool {
 func (d *devices) ask(owner, viewer string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.Devices[owner] == nil {
-		return errors.New("that device is no longer connected")
+	// Another install keeps its own answers, so it has to be asked over there.
+	if dev := d.Devices[owner]; dev == nil || dev.Peer {
+		return errors.New("that device is not connected right now")
 	}
 	if d.isAllowed(owner, viewer) || d.Access[owner][viewer] != "" {
 		return nil
