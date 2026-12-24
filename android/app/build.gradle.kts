@@ -14,7 +14,10 @@ android {
         versionName = System.getenv("VERSION_NAME") ?: "dev"
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // x86_64 is only for emulators
+        }
     }
     // The Go program is packed as a "library", because Android only lets an app
     // run programs that the installer unpacked. See build-native.sh.

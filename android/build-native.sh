@@ -9,9 +9,6 @@ bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$(uname -s | tr 'A-Z' 'a-z')-x86
 [ $# -gt 0 ] || set -- arm64-v8a armeabi-v7a x86_64
 
 cf="$root/android/build/cloudflared"
-if [ ! -d "$cf" ]; then
-  git clone -q --depth 1 --branch "$cloudflared_version" https://github.com/cloudflare/cloudflared "$cf"
-fi
 
 export GOOS=android CGO_ENABLED=1
 for abi; do
@@ -27,5 +24,14 @@ for abi; do
   # Newer phones use 16 KB memory pages.
   flags="-s -w -extldflags=-Wl,-z,max-page-size=16384"
   go build -trimpath -ldflags "$flags -X main.version=${VERSION_NAME:-dev}" -o "$out/libdriftdrop.so" .
-  (cd "$cf" && go build -mod=mod -trimpath -ldflags "$flags -X main.Version=$cloudflared_version" -o "$out/libcloudflared.so" ./cmd/cloudflared)
+  # cloudflared rarely changes and takes minutes to build, so keep it by version.
+  kept="$root/android/build/cloudflared-$cloudflared_version/$abi"
+  if [ ! -f "$kept" ]; then
+    if [ ! -d "$cf" ]; then
+      git clone -q --depth 1 --branch "$cloudflared_version" https://github.com/cloudflare/cloudflared "$cf"
+    fi
+    mkdir -p "$(dirname "$kept")"
+    (cd "$cf" && go build -mod=mod -trimpath -ldflags "$flags -X main.Version=$cloudflared_version" -o "$kept" ./cmd/cloudflared)
+  fi
+  cp "$kept" "$out/libcloudflared.so"
 done
