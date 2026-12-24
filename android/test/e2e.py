@@ -95,6 +95,8 @@ with open(f"{tmp}/pc/report.pdf", "wb") as f:
 
 until("the emulator gives root", lambda: "already running as root" in adb("root") or adb("wait-for-device"))
 until("the emulator's storage is ready", lambda: "Android" in shell("ls /sdcard/"))
+# A slow emulator can put "Pixel Launcher isn't responding" over the app.
+shell("settings put global hide_error_dialogs 1")
 shell("mkdir -p /sdcard/DCIM/Camera")
 adb("push", f"{tmp}/holiday.jpg", "/sdcard/DCIM/Camera/holiday.jpg")
 adb("install", "-r", APK)

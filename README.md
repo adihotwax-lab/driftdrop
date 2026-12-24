@@ -4,7 +4,7 @@
 
 ![The Driftdrop page on a laptop, with a file list and a QR code for connecting other devices](docs/laptop.png)
 
-Run Driftdrop on a computer and its photos, videos and documents show up for the devices around it, like a cloud drive that never leaves the room. Other computers with Driftdrop find each other. Android phones do the same with the Android app, with no computer needed. Any other phone or tablet joins by scanning a code, and shares files from its browser.
+Run Driftdrop on a computer and its photos, videos and documents show up for the devices around it, like a cloud drive that never leaves the room. Other computers with Driftdrop find each other. Android phones, iPhones and iPads do the same with their own app, with no computer needed. Any other device joins by scanning a code, and shares files from its browser.
 
 Nobody can open anything until its owner taps **Allow**.
 
@@ -13,7 +13,7 @@ Nobody can open anything until its owner taps **Allow**.
 - **Works with no internet.** The devices only need to be on the same Wi-Fi or hotspot.
 - **Nothing to upload.** Files stay where they are. Others open photos, videos, music and PDFs directly, or download them.
 - **Every device can share at once.** Each owner is asked once per device, gets a notification when something is opened, and can change the answer at any time.
-- **Works across systems.** The app runs on Windows, macOS, Linux and Android. Any device with a current browser can join, including iPhone and iPad.
+- **Works across systems.** The app runs on Windows, macOS, Linux, Android, iPhone and iPad. Any device with a current browser can join without it.
 - **Can be reached from anywhere, if you want.** Turn on the internet link and share its address and password.
 
 ## Start sharing
@@ -48,6 +48,22 @@ Open `driftdrop-android.apk` on the phone. Android asks you to allow installs fr
 The app asks for access to your files once, then offers the camera folder, pictures, videos, music, documents, downloads, WhatsApp media and any memory card. As on a computer, nobody sees them until you tap **Allow**, which you can do from the notification. Sharing continues while the app is closed and starts again after the phone restarts. **Stop sharing** ends it.
 
 What you download from other devices lands in `Download/Driftdrop`. The internet link works without installing anything else.
+
+## On an iPhone or iPad
+
+The app needs iOS or iPadOS 16 or newer. Apple only lets you install apps that are signed with an Apple account, and Driftdrop is not in the App Store, so you have to [build it](#build-it-yourself) and sign it with yours:
+
+- **With a free Apple account**, it works for 7 days. After that, sign and install it again.
+- **With a paid Apple Developer Program membership**, it works for up to a year.
+
+On a Mac, Xcode signs and installs it. On Windows, a tool such as [Sideloadly](https://sideloadly.io) does both with the unsigned `.ipa` file. Then turn on **Settings > Privacy & Security > Developer Mode** on the device.
+
+The app offers your photo library and the files you choose. Allow access to the local network when iOS asks, or it can't find other devices.
+
+iOS sets two limits:
+
+- Sharing works only while Driftdrop is open on the screen. It resumes when you come back to the app.
+- The device can't start an internet link. It can still open the link of another device in its browser.
 
 ## No Wi-Fi around?
 
@@ -103,7 +119,7 @@ Options go before the folder.
 - Share a whole photo library by itself. You pick the photos, files or, in some browsers, a folder.
 - Keep sharing in the background. Others can open the files only while the page is open and the screen is on.
 
-The Android app does both. There is no iPhone or iPad app yet, and Apple would limit it: an iOS app can share the photo library and files you pick, but not while it is closed.
+The Android app does both. The iPhone and iPad app shares the photo library, but only while it is open.
 
 ## Build it yourself
 
@@ -123,6 +139,13 @@ The Android app is in [`android`](android). It runs the same Go program and show
 ```sh
 ANDROID_NDK_HOME=/path/to/ndk android/build-native.sh
 gradle -p android assembleDebug
+```
+
+The iPhone and iPad app is in [`ios`](ios). On a Mac with Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```sh
+ios/build-core.sh
+cd ios && xcodegen && open Driftdrop.xcodeproj
 ```
 
 [`docs/device-protocol.md`](docs/device-protocol.md) describes how devices find and talk to each other. The web page is plain HTML, CSS and JavaScript in [`web`](web), built into the program. There is no separate front-end build.
