@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 
@@ -13,13 +14,42 @@ import (
 // Interfaces that other devices in the room cannot reach.
 var virtualInterfaces = []string{"docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "vethernet", "utun", "tun", "tap", "wg", "zt", "tailscale"}
 
-// localAddresses lists the IPv4 addresses nearby devices can use, best first.
-func localAddresses() []string {
+type address struct {
+	IP        string
+	Broadcast string // reaches every device on that network
+}
+
+// addresses lists the IPv4 addresses nearby devices can use, best first.
+func (s *server) addresses() []address {
+	if s.cfg.AddressFile == "" {
+		return localAddresses()
+	}
+	b, err := os.ReadFile(s.cfg.AddressFile)
+	if err != nil {
+		return nil
+	}
+	var out []address
+	for line := range strings.Lines(string(b)) {
+		f := strings.Fields(line)
+		if len(f) == 0 || net.ParseIP(f[0]) == nil {
+			continue
+		}
+		a := address{IP: f[0]}
+		if len(f) > 1 {
+			a.Broadcast = f[1]
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func localAddresses() []address {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
 	var out []net.IP
+	broadcast := map[string]string{}
 	for _, i := range ifaces {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || isVirtual(i.Name) {
 			continue
@@ -30,7 +60,15 @@ func localAddresses() []string {
 			if !ok || n.IP.To4() == nil || n.IP.IsLinkLocalUnicast() {
 				continue
 			}
-			out = append(out, n.IP.To4())
+			ip := n.IP.To4()
+			out = append(out, ip)
+			if ones, bits := n.Mask.Size(); bits > 0 && ones < 31 {
+				all, mask := make(net.IP, 4), n.Mask[len(n.Mask)-4:]
+				for i := range all {
+					all[i] = ip[i] | ^mask[i]
+				}
+				broadcast[ip.String()] = all.String()
+			}
 		}
 	}
 	// UDP "dialing" sends nothing. It only asks the system for its main route.
@@ -50,9 +88,9 @@ func localAddresses() []string {
 		}
 	}
 	slices.SortStableFunc(out, func(a, b net.IP) int { return rank(a) - rank(b) })
-	res := make([]string, len(out))
+	res := make([]address, len(out))
 	for i, ip := range out {
-		res[i] = ip.String()
+		res[i] = address{ip.String(), broadcast[ip.String()]}
 	}
 	return res
 }

@@ -41,6 +41,7 @@
     </div>
     <div id="add">
       <input id="picker" type="file" multiple hidden>
+      <button id="share-here" class="main" hidden>Share from this computer</button>
       <button id="pick" class="main">Add files</button>
       <span class="drop-hint">or drop them anywhere on this page</span>
     </div>
@@ -65,6 +66,35 @@
     </div>
   </aside>
 </main>
+
+<dialog id="chooser" aria-labelledby="chooser-title">
+  <h2 id="chooser-title">Share from this computer</h2>
+  <p>Files stay where they are. Connected devices can open and download them, but not change them.</p>
+  <div class="bar">
+    <span id="chooser-path"></span>
+    <button id="chooser-up" class="quiet">Back</button>
+  </div>
+  <ul id="chooser-list"></ul>
+  <p id="chooser-error" class="error" role="alert"></p>
+  <div class="foot">
+    <button id="chooser-close">Cancel</button>
+    <button id="chooser-folder" class="main">Share this folder</button>
+  </div>
+</dialog>
+
+<dialog id="viewer" aria-labelledby="viewer-name">
+  <div class="viewer-top">
+    <span id="viewer-name"></span>
+    <a id="viewer-get" class="button">Download</a>
+    <button id="viewer-close">Close</button>
+  </div>
+  <div id="viewer-stage"></div>
+  <div class="viewer-nav">
+    <button id="viewer-prev">Previous</button>
+    <span id="viewer-count"></span>
+    <button id="viewer-next">Next</button>
+  </div>
+</dialog>
 <noscript><p class="notice">Driftdrop needs JavaScript turned on.</p></noscript>
 </body>
 </html>
