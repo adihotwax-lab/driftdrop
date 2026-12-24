@@ -543,6 +543,9 @@ func (s *server) listPeerFiles(w http.ResponseWriter, r *http.Request, owner str
 			} else {
 				e.Size, e.View = f.Size, viewKind(name)
 				e.Thumb = e.View == "image"
+				if owner == viewerOf(r).id {
+					e.Key = f.Key
+				}
 			}
 			found[name] = e
 		}

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 )
 
@@ -385,7 +386,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 	others = s.peers.view(v.id, others)
 	out := map[string]any{
 		"me": me, "devices": others, "host": v.host, "activity": s.devices.recent(v.id), "links": links, "password": s.cfg.Password,
-		"readOnly": s.cfg.ReadOnly, "allowDelete": s.cfg.AllowDelete, "internet": st,
+		"platform": runtime.GOOS, "readOnly": s.cfg.ReadOnly, "allowDelete": s.cfg.AllowDelete, "internet": st,
 	}
 	if v.host {
 		out["folder"] = s.cfg.Folder

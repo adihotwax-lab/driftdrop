@@ -25,6 +25,7 @@ type entry struct {
 	View     string    `json:"view,omitempty"` // image, video, audio or page
 	Thumb    bool      `json:"thumb,omitempty"`
 	Shared   bool      `json:"shared,omitempty"` // shared in place by the owner
+	Key      string    `json:"key,omitempty"`    // for the device that owns it
 	Missing  bool      `json:"missing,omitempty"`
 }
 

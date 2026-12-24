@@ -8,7 +8,9 @@ const el = (tag, props = {}, ...kids) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let share = null;
-let folder = decodeURIComponent(location.hash.startsWith("#/") ? location.hash.slice(2) : "");
+// Where we are: "" is the list of devices, otherwise a device and a folder on it.
+let device = "";
+let folder = "";
 let lastList = "";
 let chosenLink = "";
 let polling = 0;
@@ -28,14 +30,15 @@ async function api(method, url, body) {
       body: body && JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "Can't reach the sharing computer.");
+    throw new ApiError(0, "Can't reach Driftdrop on the other device.");
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data?.error || "Something went wrong on the sharing computer.");
+  if (!res.ok) throw new ApiError(res.status, data?.error || "Something went wrong on the other device.");
   return data;
 }
 
-const fileURL = (kind, path, extra = "") => `/api/${kind}?path=${encodeURIComponent(path)}${extra}`;
+const fileURL = (kind, path, extra = "") => `/api/${kind}?device=${encodeURIComponent(device)}&path=${encodeURIComponent(path)}${extra}`;
+const isMine = () => device === share.me.id;
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 
 function size(n) {
@@ -53,6 +56,24 @@ function when(iso) {
     : d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 }
 
+function readPlace() {
+  const parts = location.hash.startsWith("#/") ? location.hash.slice(2).split("/").map(decodeURIComponent) : [];
+  device = parts.shift() || "";
+  folder = parts.join("/");
+}
+
+// What to call this device in the owner's prompt.
+function guessName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(ua)) return /Mobile/.test(ua) ? "Android phone" : "Android tablet";
+  if (/Windows/.test(ua)) return "Windows computer";
+  if (/Macintosh/.test(ua)) return "Mac";
+  if (/CrOS/.test(ua)) return "Chromebook";
+  return "Computer";
+}
+
 function notice(text) {
   if ($("notice").textContent !== text) $("notice").textContent = text;
   $("notice").hidden = !text;
@@ -65,6 +86,7 @@ function showLogin(message = "") {
   $("app").hidden = $("leave").hidden = true;
   $("login").hidden = false;
   $("login-error").textContent = message;
+  $("asks").replaceChildren();
   $("password").focus();
 }
 
@@ -79,23 +101,22 @@ async function open() {
   $("app").hidden = false;
   lastList = "";
   showShare();
+  if (mine.size) sendCatalogue(); // the sharing computer may have restarted
   poll(++polling);
 }
 
 async function poll(turn) {
-  for (let i = 0; turn === polling; i++) {
+  while (turn === polling) {
     if (!document.hidden) {
       try {
+        share = await api("GET", "/api/share");
+        showShare();
         await refresh();
-        if (i % 3 === 2 || share.internet.state === "starting") {
-          share = await api("GET", "/api/share");
-          showShare();
-        }
         if (turn === polling) notice("");
       } catch (e) {
         if (turn !== polling) return;
-        if (e.status === 401) return showLogin("Sharing was restarted. Enter the new password.");
-        notice(e.status ? e.message : "Can't reach the sharing computer. Check that this device is on the same network. Trying again.");
+        if (e.status === 401) return showLogin("You were signed out. Enter the password.");
+        notice(e.status ? e.message : "Can't reach the Driftdrop app. Check that this device is on the same network. Trying again.");
       }
     }
     await wait(2500);
@@ -105,7 +126,7 @@ async function poll(turn) {
 $("login-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   try {
-    await api("POST", "/api/login", { password: $("password").value.trim() });
+    await api("POST", "/api/login", { password: $("password").value.trim(), name: guessName() });
     $("password").value = "";
     await open();
   } catch (e) {
@@ -125,57 +146,120 @@ $("leave").addEventListener("click", async () => {
 // Files
 
 async function refresh() {
-  const at = folder;
+  if (!device) return showDevices();
+  const at = device + "/" + folder;
+  const here = () => at === device + "/" + folder;
   let data;
   try {
-    data = await api("GET", fileURL("files", at));
+    data = await api("GET", fileURL("files", folder));
   } catch (e) {
-    if ((e.status === 404 || e.status === 400) && at && at === folder) return go("");
+    if (!here()) return;
+    if ((e.status === 404 || e.status === 400) && folder) return go(device, "");
+    if ([400, 403, 404].includes(e.status)) return go("", "");
     throw e;
   }
-  const text = JSON.stringify([at, data, share.allowDelete, share.host]);
-  if (at !== folder || text === lastList) return;
+  const text = JSON.stringify([at, data, share.allowDelete, share.host, names()]);
+  if (!here() || text === lastList) return;
   lastList = text;
   canAdd = data.canAdd;
   showFiles(data.files);
 }
 
-function go(path) {
+const names = () => share.devices.map((d) => d.name);
+
+function go(to, path) {
+  device = to;
   folder = path;
-  history.pushState(null, "", path ? `#/${encodeURIComponent(path)}` : location.pathname);
+  const hash = [to, ...(path ? path.split("/") : [])].map(encodeURIComponent).join("/");
+  history.pushState(null, "", to ? `#/${hash}` : location.pathname);
   return refresh().catch((e) => notice(e.message));
 }
 
 addEventListener("popstate", () => {
   if ($("viewer").open) $("viewer").close();
-  folder = decodeURIComponent(location.hash.startsWith("#/") ? location.hash.slice(2) : "");
+  readPlace();
   if (share) refresh().catch((e) => notice(e.message));
 });
 
+// The first screen: every device, and what it lets us open
+
+let waitingFor = ""; // opens by itself once the owner allows it
+
+function showDevices() {
+  const sharing = share.devices.filter((d) => d.online);
+  const got = sharing.find((d) => d.id === waitingFor && d.access === "allowed");
+  if (got) {
+    waitingFor = "";
+    return go(got.id, "");
+  }
+  const text = JSON.stringify([share.me, sharing, mine.size]);
+  if (text === lastList) return;
+  lastList = text;
+  canAdd = false;
+  shown = [];
+  $("crumbs").replaceChildren(el("span", { textContent: "Devices" }));
+  $("zip").hidden = $("empty").hidden = true;
+  showAdd();
+  const row = (name, note, onclick, ...actions) => el("li", {},
+    el("span", { className: "tile device", textContent: [...name][0].toUpperCase(), ariaHidden: "true" }),
+    onclick ? el("button", { className: "name", textContent: name, onclick }) : el("span", { className: "name", textContent: name }),
+    el("span", { className: "meta", textContent: note }),
+    el("div", { className: "actions" }, ...actions));
+  const self = share.host ? "This device. Tap to see what it shares"
+    : mine.size ? `This device, sharing ${mine.size === 1 ? "1 file" : `${mine.size} files`}` : "This device, not sharing anything yet";
+  $("list").replaceChildren(row(share.me.name, self, share.host || mine.size ? () => go(share.me.id, "") : null),
+    ...sharing.map((d) => {
+      const where = d.via ? `Through ${d.via}` : d.internet ? "Over the internet" : "Nearby";
+      if (!d.sharing) return row(d.name, `${where}, not sharing anything`, null);
+      if (d.access === "allowed") return row(d.name, where, () => go(d.id, ""));
+      if (d.access === "asked") return row(d.name, `Waiting for its owner to allow you${d.code ? `. Code ${d.code}` : ""}`, null);
+      if (d.access === "blocked") return row(d.name, "Its owner has not allowed you", null);
+      return row(d.name, where, null, el("button", { className: "quiet get", textContent: "Ask to open", ariaLabel: `Ask to open ${d.name}`, onclick: () => ask(d) }));
+    }));
+}
+
+async function ask(d) {
+  try {
+    await api("POST", `/api/access/${encodeURIComponent(d.id)}`);
+    waitingFor = d.id;
+    d.access = "asked";
+    showDevices();
+  } catch (e) {
+    notice(e.message);
+  }
+}
+
+function showAdd() {
+  const own = !device || isMine();
+  const top = own && !folder;
+  $("share-here").hidden = !(share.host && top);
+  $("mine-pick").hidden = !(!share.host && top);
+  $("mine-folder").hidden = $("mine-pick").hidden || !("webkitdirectory" in $("mine-folder-picker"));
+  $("pick").hidden = !canAdd;
+  $("pick").textContent = share.host ? "Copy files here" : "Send files here";
+  $("pick").classList.toggle("main", !share.host);
+  $("add-note").textContent = !share.host && top
+    ? "Files stay on this device. Others can open them while this page is open."
+    : canAdd && !share.host ? "A copy stays on that computer." : "";
+  $("add").hidden = [...$("add").querySelectorAll("button")].every((b) => b.hidden);
+}
+
 function showFiles(files) {
   const parts = folder ? folder.split("/") : [];
-  const crumbs = [];
-  ["All files", ...parts].forEach((name, i, all) => {
-    if (i) crumbs.push(" / ");
-    if (i === all.length - 1) crumbs.push(el("span", { textContent: name }));
-    else crumbs.push(el("button", { textContent: name, onclick: () => go(parts.slice(0, i).join("/")) }));
-  });
-  $("crumbs").replaceChildren(...crumbs);
+  const owner = isMine() ? share.me : share.devices.find((d) => d.id === device);
+  const steps = [["Devices", () => go("", "")], [owner?.name || "Device", () => go(device, "")],
+    ...parts.map((name, i) => [name, () => go(device, parts.slice(0, i + 1).join("/"))])];
+  $("crumbs").replaceChildren(...steps.flatMap(([name, onclick], i) => [
+    ...(i ? [" / "] : []),
+    i === steps.length - 1 ? el("span", { textContent: name }) : el("button", { textContent: name, onclick }),
+  ]));
 
   $("zip").href = fileURL("zip", folder);
-  $("zip").hidden = files.length < 2;
+  $("zip").hidden = files.length < 2 || !(device === "computer" || owner?.app);
   $("empty").hidden = files.length > 0;
-  $("empty").textContent = share.readOnly
-    ? "Nothing here yet. Files appear as soon as the sharing computer adds them."
-    : !canAdd ? "This folder is empty."
-    : share.host ? "Nothing here yet. Share a folder from this computer, and connected devices can open its files right away."
-    : "Nothing here yet. Add a file and it appears on every connected device.";
-  $("share-here").hidden = !share.host || folder !== "";
-  $("pick").classList.toggle("main", !share.host);
-  $("pick").hidden = !canAdd;
-  $("add").hidden = !canAdd && $("share-here").hidden;
+  $("empty").textContent = folder ? "This folder is empty." : isMine() ? "You are not sharing anything yet." : "Nothing is shared here yet.";
+  showAdd();
   shown = files;
-
   $("list").replaceChildren(...files.map(fileRow));
 }
 
@@ -184,7 +268,7 @@ function fileRow(f) {
   const actions = el("div", { className: "actions" });
   let name;
   if (f.missing) name = el("span", { className: "name", textContent: f.name });
-  else if (f.dir) name = el("button", { className: "name", textContent: f.name, onclick: () => go(path) });
+  else if (f.dir) name = el("button", { className: "name", textContent: f.name, onclick: () => go(device, path) });
   else if (f.view === "page") name = el("a", { className: "name", textContent: f.name, href: fileURL("file", path, "&view=1"), target: "_blank" });
   else if (f.view) name = el("button", { className: "name", textContent: f.name, onclick: () => openViewer(f) });
   else name = el("span", { className: "name", textContent: f.name });
@@ -193,10 +277,11 @@ function fileRow(f) {
     actions.append(el("a", { className: "button quiet get", textContent: "Download", href: fileURL("file", path), ariaLabel: `Download ${f.name}` }));
   }
   if (f.shared && share.host) actions.append(stopButton(f.name));
+  if (isMine() && !share.host && !folder) actions.append(removeButton(f));
   if (!f.shared && !f.dir && share.allowDelete && canAdd) actions.append(deleteButton(path, f.name));
 
-  const meta = f.missing ? "Not found on this computer"
-    : f.dir ? (f.shared && share.host ? "Shared from this computer" : "Folder")
+  const meta = f.missing ? "Not found on this device"
+    : f.dir ? (f.shared && share.host ? "Shared from this device" : "Folder")
     : `${size(f.size)}, ${when(f.modified)}`;
   return el("li", {}, tile(f, path), name, el("span", { className: "meta", textContent: meta }), actions);
 }
@@ -211,6 +296,18 @@ function tile(f, path) {
     box.append(img);
   }
   return box;
+}
+
+function removeButton(f) {
+  return el("button", {
+    className: "quiet", textContent: "Stop sharing", ariaLabel: `Stop sharing ${f.name}`,
+    onclick: async () => {
+      for (const [key, m] of mine) if (f.dir ? m.path.startsWith(`${f.name}/`) : key === f.key) mine.delete(key);
+      await sendCatalogue();
+      if (mine.size) refresh().catch((e) => notice(e.message));
+      else go("", "");
+    },
+  });
 }
 
 function stopButton(name) {
@@ -246,6 +343,86 @@ function deleteButton(path, name) {
     }
   };
   return b;
+}
+
+// Sharing this device's own files. The page keeps hold of the chosen files and
+// hands over the parts that others ask for, so nothing is uploaded beforehand.
+
+const mine = new Map(); // key to { file, path }
+const page = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+let serving = false;
+let nextKey = 0;
+
+async function shareMine(files) {
+  for (const file of files) {
+    if (file.name.startsWith(".")) continue;
+    mine.set(String(nextKey++), { file, path: file.webkitRelativePath || file.name });
+  }
+  if (await sendCatalogue()) go(share.me.id, "");
+}
+
+async function sendCatalogue() {
+  try {
+    await api("PUT", "/api/device/files", {
+      page,
+      files: [...mine].map(([key, m]) => ({ key, path: m.path, size: m.file.size, modified: new Date(m.file.lastModified) })),
+    });
+    if (mine.size && !serving) serve();
+    return true;
+  } catch (e) {
+    notice(e.message);
+    return false;
+  }
+}
+
+async function serve() {
+  serving = true;
+  while (mine.size) {
+    try {
+      const { jobs } = await api("GET", `/api/device/jobs?page=${page}`);
+      jobs.forEach(answer);
+    } catch (e) {
+      if (e.status === 409) { // shared from another tab since
+        mine.clear();
+        notice("Another Driftdrop page on this device is sharing now, so this one stopped.");
+        break;
+      }
+      if (e.status === 404) await sendCatalogue();
+      await wait(1500);
+    }
+  }
+  serving = false;
+}
+
+async function answer(job) {
+  const url = `/api/device/jobs/${job.id}`;
+  try {
+    const { file } = mine.get(job.key);
+    const body = job.kind === "thumb" ? await preview(file) : file.slice(job.offset, job.offset + job.length);
+    await fetch(url, { method: "POST", body });
+  } catch {
+    fetch(url, { method: "DELETE" }).catch(() => {});
+  }
+}
+
+async function preview(file) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const canvas = el("canvas", { width: 192, height: 192 });
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, 192, 192);
+  c.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
+  img.close();
+  return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed()), "image/jpeg", 0.8));
+}
+
+for (const [button, input] of [["mine-pick", "mine-picker"], ["mine-folder", "mine-folder-picker"]]) {
+  $(button).addEventListener("click", () => $(input).click());
+  $(input).addEventListener("change", (e) => {
+    shareMine([...e.target.files]);
+    e.target.value = "";
+  });
 }
 
 // Sending files. Each goes up in pieces, so a dropped connection only costs the
@@ -310,7 +487,7 @@ function putPiece(job, offset, piece) {
     x.upload.onprogress = (e) => progress(job, offset + e.loaded);
     x.onload = () => {
       if (x.status === 200 || x.status === 409) resolve(x.response);
-      else reject(new ApiError(x.status, x.response?.error || "The sharing computer refused the file."));
+      else reject(new ApiError(x.status, x.response?.error || "The other device refused the file."));
     };
     x.onerror = x.onabort = () => reject(new ApiError(0, "The connection dropped."));
     x.send(piece);
@@ -365,8 +542,9 @@ $("picker").addEventListener("change", (e) => {
 });
 
 let drags = 0;
+const canShareMine = () => !!share && !share.host && (!device || isMine());
 const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
-addEventListener("dragenter", (e) => { if (hasFiles(e)) { drags++; document.body.classList.toggle("dropping", !!share && canAdd); } });
+addEventListener("dragenter", (e) => { if (hasFiles(e)) { drags++; document.body.classList.toggle("dropping", canAdd || canShareMine()); } });
 addEventListener("dragleave", (e) => { if (hasFiles(e) && --drags <= 0) { drags = 0; document.body.classList.remove("dropping"); } });
 addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
 addEventListener("drop", (e) => {
@@ -377,9 +555,10 @@ addEventListener("drop", (e) => {
   // Dropped folders have no contents to read here, so leave them out.
   const items = [...e.dataTransfer.items].filter((i) => i.kind === "file");
   const files = items.filter((i) => !i.webkitGetAsEntry?.()?.isDirectory).map((i) => i.getAsFile()).filter(Boolean);
-  send(files);
+  if (canAdd) send(files);
+  else if (canShareMine()) shareMine(files);
 });
-addEventListener("beforeunload", (e) => { if (active) e.preventDefault(); });
+addEventListener("beforeunload", (e) => { if (active || mine.size) e.preventDefault(); });
 
 // Viewing photos, videos and sound without leaving the page
 
@@ -474,8 +653,11 @@ $("chooser-close").addEventListener("click", () => $("chooser").close());
 // Connecting other devices
 
 function showShare() {
+  showAsks();
+  showPeople();
+  showActivity();
   document.body.classList.toggle("host", share.host);
-  $("where").textContent = share.host ? `sharing ${share.folder}` : `on ${share.name}`;
+  $("where").textContent = share.me.name;
   $("leave").hidden = share.host;
   $("shown-password").textContent = share.password;
 
@@ -498,12 +680,12 @@ function showShare() {
   $("connect").querySelector("dl").hidden = !link;
   $("address").textContent = link?.url || "";
   $("link-help").textContent = !link
-    ? "This computer is not on a network. Join a Wi-Fi network or turn on a hotspot, and a code appears here."
+    ? "This device is not on a network. Join a Wi-Fi network or turn on a hotspot, and a code appears here."
     : link.kind === "internet"
-      ? "Works from anywhere. Anyone with this address and password can open these files."
+      ? "Works from anywhere. Anyone with this address and password can ask to open your files."
       : "Scan with the camera of a device on the same Wi-Fi. No Wi-Fi? Turn on a hotspot on one device and join it from the others.";
 
-  $("internet").hidden = !share.host;
+  $("internet").hidden = $("add-device").hidden = !share.host;
   const { state, error } = share.internet;
   $("internet-text").textContent = {
     off: "Off. Only devices on this network can connect.",
@@ -538,15 +720,110 @@ $("copy").addEventListener("click", async () => {
   setTimeout(() => ($("copy").textContent = "Copy"), 1500);
 });
 
+$("add-device").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("add-result").textContent = "Looking for it.";
+  try {
+    await api("POST", "/api/peers", { address: $("add-address").value });
+    $("add-address").value = "";
+    $("add-result").textContent = "Found. It is in the list of devices.";
+  } catch (e) {
+    $("add-result").textContent = e.message;
+  }
+});
+
+// Permissions: one question per device, and the answer can be changed later
+
+const origin = (d) => (d.via ? `It comes through ${d.via}.` : d.internet ? "It is connecting over the internet." : "");
+
+async function answerAsk(d, state) {
+  try {
+    await api("PUT", `/api/access/${encodeURIComponent(d.id)}`, { state });
+    d.theirs = state;
+    showShare();
+  } catch (e) {
+    notice(e.message);
+  }
+}
+
+function showAsks() {
+  const asking = share.devices.filter((d) => d.theirs === "asked");
+  document.title = asking.length ? `(${asking.length}) Driftdrop` : "Driftdrop";
+  const key = JSON.stringify(asking);
+  if ($("asks").dataset.key === key && $("asks").children.length === asking.length) return;
+  $("asks").dataset.key = key;
+  $("asks").replaceChildren(...asking.map((d) => el("div", { className: "ask" },
+    el("h2", { textContent: `${d.name} wants to see your files` }),
+    el("p", { textContent: [origin(d), "If you allow it, it can open and download everything you share, until you change this.",
+      d.code ? `Check that it shows the code ${d.code}.` : ""].filter(Boolean).join(" ") }),
+    el("div", { className: "inline" },
+      el("button", { className: "main", textContent: "Allow", ariaLabel: `Allow ${d.name}`, onclick: () => answerAsk(d, "allowed") }),
+      el("button", { textContent: "Don't allow", ariaLabel: `Don't allow ${d.name}`, onclick: () => answerAsk(d, "blocked") })))));
+}
+
+function showPeople() {
+  const known = share.devices.filter((d) => d.theirs === "allowed" || d.theirs === "blocked");
+  const key = JSON.stringify([known.map((d) => [d.id, d.name, d.theirs, d.online]), share.me]);
+  if ($("people").dataset.key === key) return;
+  $("people").dataset.key = key;
+  $("people-none").hidden = known.length > 0;
+  $("people-list").replaceChildren(...known.map((d) => {
+    const pick = el("select", { ariaLabel: `What ${d.name} may do`, onchange: () => answerAsk(d, pick.value) },
+      ...[["allowed", "Allowed"], ["blocked", "Not allowed"], ["", "Ask me again"]].map(([value, textContent]) => el("option", { value, textContent })));
+    pick.value = d.theirs;
+    return el("li", {}, el("span", { className: "name", textContent: d.name }),
+      el("span", { className: "meta", textContent: d.online ? "Connected" : "Not connected" }), el("div", { className: "actions" }, pick));
+  }));
+  $("anyone").checked = !!share.me.anyone;
+  if (document.activeElement !== $("my-name")) $("my-name").value = share.me.name;
+}
+
+async function updateMe(change) {
+  try {
+    await api("PUT", "/api/device", change);
+    share = await api("GET", "/api/share");
+    showShare();
+    await refresh();
+  } catch (e) {
+    notice(e.message);
+  }
+}
+$("anyone").addEventListener("change", (e) => updateMe({ anyone: e.target.checked }));
+$("my-name").addEventListener("change", (e) => updateMe({ name: e.target.value }));
+
+const did = (e) => {
+  const what = e.path ? e.path.split("/").pop() : "your files";
+  return { browse: "opened your files", view: `opened ${what}`, download: `downloaded ${what}`, zip: `downloaded ${e.path ? `the folder ${what}` : "everything"}` }[e.kind];
+};
+
+let newest = null;
+let toastTimer = 0;
+
+function showActivity() {
+  const all = share.activity;
+  const top = all[0]?.time || "";
+  if (top === newest) return;
+  if (newest !== null && all.length) {
+    $("toast").textContent = `${all[0].name} ${did(all[0])}`;
+    $("toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
+  }
+  newest = top;
+  $("activity").hidden = !all.length;
+  $("activity-list").replaceChildren(...all.slice(0, 12).map((e) => el("li", {},
+    el("span", { className: "name", textContent: `${e.name} ${did(e)}` }), el("span", { className: "meta", textContent: when(e.time) }))));
+}
+
 // Links and QR codes carry the secret after the #, which browsers never send.
 async function start() {
+  readPlace();
   const secret = location.hash.match(/^#(p|h)=(.+)$/);
   if (secret) {
     history.replaceState(null, "", location.pathname);
-    folder = "";
     const value = decodeURIComponent(secret[2]);
     try {
-      await api("POST", "/api/login", secret[1] === "h" ? { hostKey: value } : { password: value });
+      await api("POST", "/api/login", secret[1] === "h" ? { hostKey: value } : { password: value, name: guessName() });
     } catch (e) {
       return showLogin(e.status === 401 ? "That link is from an earlier session. Enter the current password." : e.message);
     }
