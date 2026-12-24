@@ -12,6 +12,8 @@ let folder = decodeURIComponent(location.hash.startsWith("#/") ? location.hash.s
 let lastList = "";
 let chosenLink = "";
 let polling = 0;
+let canAdd = false;
+let shown = []; // the files on screen, for stepping through in the viewer
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -131,9 +133,10 @@ async function refresh() {
     if ((e.status === 404 || e.status === 400) && at && at === folder) return go("");
     throw e;
   }
-  const text = JSON.stringify([at, data.files, share.allowDelete]);
+  const text = JSON.stringify([at, data, share.allowDelete, share.host]);
   if (at !== folder || text === lastList) return;
   lastList = text;
+  canAdd = data.canAdd;
   showFiles(data.files);
 }
 
@@ -144,6 +147,7 @@ function go(path) {
 }
 
 addEventListener("popstate", () => {
+  if ($("viewer").open) $("viewer").close();
   folder = decodeURIComponent(location.hash.startsWith("#/") ? location.hash.slice(2) : "");
   if (share) refresh().catch((e) => notice(e.message));
 });
@@ -163,24 +167,64 @@ function showFiles(files) {
   $("empty").hidden = files.length > 0;
   $("empty").textContent = share.readOnly
     ? "Nothing here yet. Files appear as soon as the sharing computer adds them."
+    : !canAdd ? "This folder is empty."
+    : share.host ? "Nothing here yet. Share a folder from this computer, and connected devices can open its files right away."
     : "Nothing here yet. Add a file and it appears on every connected device.";
+  $("share-here").hidden = !share.host || folder !== "";
+  $("pick").classList.toggle("main", !share.host);
+  $("pick").hidden = !canAdd;
+  $("add").hidden = !canAdd && $("share-here").hidden;
+  shown = files;
 
-  $("list").replaceChildren(...files.map((f) => {
-    const path = join(folder, f.name);
-    if (f.dir) return el("li", {}, el("button", { className: "name", textContent: f.name, onclick: () => go(path) }));
-    const actions = el("div", { className: "actions" });
-    if (f.view) {
-      actions.append(el("a", {
-        className: "button quiet", textContent: "View", href: fileURL("file", path, "&view=1"), target: "_blank", ariaLabel: `View ${f.name}`,
-      }));
-    }
+  $("list").replaceChildren(...files.map(fileRow));
+}
+
+function fileRow(f) {
+  const path = join(folder, f.name);
+  const actions = el("div", { className: "actions" });
+  let name;
+  if (f.missing) name = el("span", { className: "name", textContent: f.name });
+  else if (f.dir) name = el("button", { className: "name", textContent: f.name, onclick: () => go(path) });
+  else if (f.view === "page") name = el("a", { className: "name", textContent: f.name, href: fileURL("file", path, "&view=1"), target: "_blank" });
+  else if (f.view) name = el("button", { className: "name", textContent: f.name, onclick: () => openViewer(f) });
+  else name = el("span", { className: "name", textContent: f.name });
+
+  if (!f.dir && !f.missing) {
     actions.append(el("a", { className: "button quiet get", textContent: "Download", href: fileURL("file", path), ariaLabel: `Download ${f.name}` }));
-    if (share.allowDelete) actions.append(deleteButton(path, f.name));
-    return el("li", {},
-      el("span", { className: "name", textContent: f.name }),
-      el("span", { className: "meta", textContent: `${size(f.size)}, ${when(f.modified)}` }),
-      actions);
-  }));
+  }
+  if (f.shared && share.host) actions.append(stopButton(f.name));
+  if (!f.shared && !f.dir && share.allowDelete && canAdd) actions.append(deleteButton(path, f.name));
+
+  const meta = f.missing ? "Not found on this computer"
+    : f.dir ? (f.shared && share.host ? "Shared from this computer" : "Folder")
+    : `${size(f.size)}, ${when(f.modified)}`;
+  return el("li", {}, tile(f, path), name, el("span", { className: "meta", textContent: meta }), actions);
+}
+
+// A small picture of the file, or its type when there is none.
+function tile(f, path) {
+  const ext = f.name.includes(".") ? f.name.split(".").pop().slice(0, 4) : "file";
+  const box = el("span", { className: f.dir ? "tile folder" : "tile", textContent: f.dir ? "" : ext, ariaHidden: "true" });
+  if (f.thumb) {
+    const img = el("img", { alt: "", loading: "lazy", src: fileURL("thumb", path, `&v=${encodeURIComponent(f.modified)}`) });
+    img.onerror = () => img.remove();
+    box.append(img);
+  }
+  return box;
+}
+
+function stopButton(name) {
+  return el("button", {
+    className: "quiet", textContent: "Stop sharing", ariaLabel: `Stop sharing ${name}`,
+    onclick: async () => {
+      try {
+        await api("DELETE", `/api/shares?name=${encodeURIComponent(name)}`);
+        await refresh();
+      } catch (e) {
+        notice(e.message);
+      }
+    },
+  });
 }
 
 function deleteButton(path, name) {
@@ -211,7 +255,7 @@ const queue = [];
 let active = 0;
 
 function send(files) {
-  if (!share || share.readOnly) return;
+  if (!share || !canAdd) return;
   for (const file of files) {
     const meta = el("span", { className: "meta", textContent: "Waiting" });
     const bar = el("progress", { max: 1, value: 0, ariaLabel: `Sending ${file.name}` });
@@ -322,7 +366,7 @@ $("picker").addEventListener("change", (e) => {
 
 let drags = 0;
 const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
-addEventListener("dragenter", (e) => { if (hasFiles(e)) { drags++; document.body.classList.toggle("dropping", !!share && !share.readOnly); } });
+addEventListener("dragenter", (e) => { if (hasFiles(e)) { drags++; document.body.classList.toggle("dropping", !!share && canAdd); } });
 addEventListener("dragleave", (e) => { if (hasFiles(e) && --drags <= 0) { drags = 0; document.body.classList.remove("dropping"); } });
 addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
 addEventListener("drop", (e) => {
@@ -337,13 +381,102 @@ addEventListener("drop", (e) => {
 });
 addEventListener("beforeunload", (e) => { if (active) e.preventDefault(); });
 
+// Viewing photos, videos and sound without leaving the page
+
+let viewing = null;
+
+function openViewer(file) {
+  viewing = file;
+  showViewing();
+  $("viewer").showModal();
+  history.pushState({ viewer: true }, ""); // so that Back closes the viewer
+}
+
+const viewables = () => shown.filter((f) => f.view && f.view !== "page" && !f.missing);
+
+function showViewing() {
+  const url = fileURL("file", join(folder, viewing.name));
+  const src = `${url}&view=1`;
+  const media = viewing.view === "image"
+    ? el("img", { src, alt: viewing.name })
+    : el(viewing.view, { src, controls: true, autoplay: true, playsInline: true });
+  media.onerror = () => $("viewer-stage").replaceChildren(el("p", { textContent: "This device can't show this file. Download it to open it in another app." }));
+  $("viewer-stage").replaceChildren(media);
+  $("viewer-name").textContent = viewing.name;
+  $("viewer-get").href = url;
+  const all = viewables();
+  const at = all.findIndex((f) => f.name === viewing.name);
+  $("viewer-count").textContent = at < 0 ? "" : `${at + 1} of ${all.length}`;
+  $("viewer-prev").disabled = at <= 0;
+  $("viewer-next").disabled = at < 0 || at === all.length - 1;
+}
+
+function step(by) {
+  const all = viewables();
+  const next = all[all.findIndex((f) => f.name === viewing.name) + by];
+  if (!next) return;
+  viewing = next;
+  showViewing();
+}
+
+$("viewer-prev").addEventListener("click", () => step(-1));
+$("viewer-next").addEventListener("click", () => step(1));
+$("viewer-close").addEventListener("click", () => $("viewer").close());
+$("viewer").addEventListener("keydown", (e) => {
+  if (e.target.matches("video, audio")) return; // arrows seek there
+  if (e.key === "ArrowLeft") step(-1);
+  if (e.key === "ArrowRight") step(1);
+});
+$("viewer").addEventListener("close", () => {
+  $("viewer-stage").replaceChildren(); // stops playback
+  if (history.state?.viewer) history.back();
+});
+
+// Choosing what to share from this computer
+
+let looking = null;
+
+async function look(path) {
+  try {
+    looking = await api("GET", `/api/computer?path=${encodeURIComponent(path)}`);
+  } catch (e) {
+    $("chooser-error").textContent = e.message;
+    return;
+  }
+  $("chooser-error").textContent = "";
+  $("chooser-path").textContent = looking.path || "Choose a place to start";
+  $("chooser-up").hidden = !looking.path;
+  $("chooser-folder").hidden = !looking.canShare;
+  $("chooser-list").replaceChildren(...looking.items.map((it) => el("li", {},
+    it.dir ? el("button", { className: "name", textContent: it.name, onclick: () => look(it.path) })
+      : el("span", { className: "name", textContent: it.name }),
+    el("div", { className: "actions" }, ...(it.dir ? [] : [el("button", {
+      className: "quiet get", textContent: "Share", ariaLabel: `Share ${it.name}`, onclick: () => shareHere(it.path),
+    })])))));
+  $("chooser-list").scrollTop = 0;
+}
+
+async function shareHere(path) {
+  try {
+    await api("POST", "/api/shares", { path });
+    $("chooser").close();
+    await refresh();
+  } catch (e) {
+    $("chooser-error").textContent = e.message;
+  }
+}
+
+$("share-here").addEventListener("click", () => { look(""); $("chooser").showModal(); });
+$("chooser-up").addEventListener("click", () => look(looking.parent));
+$("chooser-folder").addEventListener("click", () => shareHere(looking.path));
+$("chooser-close").addEventListener("click", () => $("chooser").close());
+
 // Connecting other devices
 
 function showShare() {
   document.body.classList.toggle("host", share.host);
   $("where").textContent = share.host ? `sharing ${share.folder}` : `on ${share.name}`;
   $("leave").hidden = share.host;
-  $("add").hidden = share.readOnly;
   $("shown-password").textContent = share.password;
 
   const links = share.links;

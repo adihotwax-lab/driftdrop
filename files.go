@@ -22,17 +22,28 @@ type entry struct {
 	Dir      bool      `json:"dir"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
-	View     bool      `json:"view"`
+	View     string    `json:"view,omitempty"` // image, video, audio or page
+	Thumb    bool      `json:"thumb,omitempty"`
+	Shared   bool      `json:"shared,omitempty"` // shared in place by the owner
+	Missing  bool      `json:"missing,omitempty"`
 }
 
-// Types a browser can show without running anything. HTML, SVG and PDF are left
-// out, so a shared file can never act as part of the app.
+// Types a browser can show safely. HTML and SVG are left out, so a shared file
+// can never act as part of the app. Browsers keep PDFs apart from the page.
 var viewable = map[string]string{
 	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
 	".webp": "image/webp", ".avif": "image/avif", ".heic": "image/heic",
 	".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
 	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg",
-	".txt": "text/plain; charset=utf-8",
+	".txt": "text/plain; charset=utf-8", ".pdf": "application/pdf",
+}
+
+func viewKind(name string) string {
+	kind, _, _ := strings.Cut(viewable[strings.ToLower(path.Ext(name))], "/")
+	if kind == "text" || kind == "application" {
+		return "page"
+	}
+	return kind
 }
 
 var errBadPath = errors.New("that path is not available")
@@ -47,7 +58,7 @@ func cleanPath(p string) (string, error) {
 		return "", errBadPath
 	}
 	for part := range strings.SplitSeq(p, "/") {
-		if strings.HasPrefix(part, ".") {
+		if hidden(part) {
 			return "", errBadPath
 		}
 	}
@@ -70,7 +81,7 @@ func safeName(name string) string {
 		return r
 	}, name)
 	name = strings.TrimLeft(strings.TrimRight(name, ". "), " ")
-	if strings.HasPrefix(name, ".") {
+	if hidden(name) {
 		name = "_" + name
 	}
 	if name == "" {
@@ -99,13 +110,16 @@ func safeName(name string) string {
 
 // reserveName creates an empty file called name, or "name (1)" and so on, so
 // that nothing already in the folder is ever overwritten.
-func reserveName(root *os.Root, dir, name string) (string, error) {
+func reserveName(root *os.Root, dir, name string, taken func(string) bool) (string, error) {
 	ext := path.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for i := range 10000 {
 		n := name
 		if i > 0 {
 			n = fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		}
+		if dir == "." && taken(n) {
+			continue
 		}
 		f, err := root.OpenFile(path.Join(dir, n), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err == nil {
@@ -119,33 +133,59 @@ func reserveName(root *os.Root, dir, name string) (string, error) {
 }
 
 func (s *server) listFiles(w http.ResponseWriter, r *http.Request) {
-	dir, err := cleanPath(r.URL.Query().Get("path"))
-	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	items, err := fs.ReadDir(s.root.FS(), dir)
+	at, err := s.resolve(r.URL.Query().Get("path"))
 	if err != nil {
 		fileError(w, err)
 		return
 	}
+	defer at.close()
+	top := at.rel == "." && !at.shared
+	items, err := fs.ReadDir(at.root.FS(), at.rel)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	describe := func(name string, info fs.FileInfo) entry {
+		e := entry{Name: name, Dir: info.IsDir(), Modified: info.ModTime().UTC()}
+		if !e.Dir {
+			e.Size, e.View, e.Thumb = info.Size(), viewKind(name), hasThumb(name)
+		}
+		return e
+	}
 	out := []entry{}
 	for _, it := range items {
-		if strings.HasPrefix(it.Name(), ".") {
+		if hidden(it.Name()) {
+			continue
+		}
+		if _, clash := s.shares.find(it.Name()); top && clash {
 			continue
 		}
 		// Stat follows links; links that leave the folder fail and are skipped.
-		info, err := s.root.Stat(path.Join(dir, it.Name()))
-		if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
+		info, err := at.root.Stat(path.Join(at.rel, it.Name()))
+		if err != nil || !(info.IsDir() || isFile(info.Mode())) {
 			continue
 		}
-		e := entry{Name: it.Name(), Dir: info.IsDir(), Modified: info.ModTime().UTC()}
-		if !e.Dir {
-			e.Size = info.Size()
-			_, e.View = viewable[strings.ToLower(path.Ext(e.Name))]
-		}
-		out = append(out, e)
+		out = append(out, describe(it.Name(), info))
 	}
+	if top {
+		s.devices.note(computerID, viewerOf(r).id, "browse", "")
+		for _, it := range s.shares.list() {
+			info, err := os.Stat(it.Path)
+			if err == nil && info.IsDir() == it.Dir {
+				e := describe(it.Name, info)
+				e.Shared = true
+				out = append(out, e)
+			} else if viewerOf(r).host { // so that the owner can remove it
+				out = append(out, entry{Name: it.Name, Dir: it.Dir, Shared: true, Missing: true})
+			}
+		}
+	}
+	sortEntries(out)
+	reply(w, http.StatusOK, map[string]any{"files": out, "canAdd": !at.shared && !s.cfg.ReadOnly})
+}
+
+// sortEntries puts folders first, then the newest files.
+func sortEntries(out []entry) {
 	slices.SortFunc(out, func(a, b entry) int {
 		if a.Dir != b.Dir {
 			if a.Dir {
@@ -158,32 +198,52 @@ func (s *server) listFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
-	reply(w, http.StatusOK, map[string]any{"files": out})
 }
 
 func (s *server) getFile(w http.ResponseWriter, r *http.Request) {
-	p, err := cleanPath(r.URL.Query().Get("path"))
-	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	info, err := s.root.Stat(p)
+	p := r.URL.Query().Get("path")
+	at, err := s.resolve(p)
 	if err != nil {
 		fileError(w, err)
 		return
 	}
-	if !info.Mode().IsRegular() {
+	defer at.close()
+	info, err := at.root.Stat(at.rel)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	if !isFile(info.Mode()) {
 		fail(w, http.StatusBadRequest, "that is not a file")
 		return
 	}
-	f, err := s.root.Open(p)
+	f, err := at.root.Open(at.rel)
 	if err != nil {
 		fileError(w, err)
 		return
 	}
 	defer f.Close()
 
-	name := path.Base(p)
+	s.noteFile(r, computerID, p)
+	serveContent(w, r, path.Base(p), info.ModTime(), f)
+}
+
+func (s *server) noteFile(r *http.Request, owner, p string) {
+	kind := "download"
+	if r.URL.Query().Get("view") == "1" {
+		kind = "view"
+	}
+	s.devices.note(owner, viewerOf(r).id, kind, p)
+}
+
+// serveContent sends a file from any device, in the ranges the browser asks for.
+func serveContent(w http.ResponseWriter, r *http.Request, name string, modified time.Time, src io.ReadSeeker) {
+	fileHeaders(w, r, name)
+	http.ServeContent(w, r, "", modified, src)
+}
+
+// fileHeaders decides from the name alone how a browser treats a file.
+func fileHeaders(w http.ResponseWriter, r *http.Request, name string) {
 	kind, disposition := "application/octet-stream", "attachment"
 	if t, ok := viewable[strings.ToLower(path.Ext(name))]; ok {
 		kind = t
@@ -195,67 +255,52 @@ func (s *server) getFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", kind)
 	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
 	h.Set("Cache-Control", "private, no-cache")
-	http.ServeContent(w, r, "", info.ModTime(), f)
+	if kind == "application/pdf" {
+		// The app's own policy would stop the browser's PDF viewer.
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	}
 }
 
-// getZip streams a folder as one zip, without storing it first.
+// getZip streams a folder as one zip, without storing it first. The top level
+// includes everything shared in place.
 func (s *server) getZip(w http.ResponseWriter, r *http.Request) {
-	dir, err := cleanPath(r.URL.Query().Get("path"))
+	p := r.URL.Query().Get("path")
+	at, err := s.resolve(p)
 	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
+		fileError(w, err)
 		return
 	}
-	if info, err := s.root.Stat(dir); err != nil {
+	defer at.close()
+	if info, err := at.root.Stat(at.rel); err != nil {
 		fileError(w, err)
 		return
 	} else if !info.IsDir() {
 		fail(w, http.StatusBadRequest, "that is not a folder")
 		return
 	}
-	name := "Driftdrop"
-	if dir != "." {
-		name = path.Base(dir)
-	}
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".zip"}))
+	s.devices.note(computerID, viewerOf(r).id, "zip", p)
+	zipHeaders(w, p)
 	z := zip.NewWriter(w)
-	err = fs.WalkDir(s.root.FS(), dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if p == dir {
-			return nil
-		}
-		if strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
+	skip := func(string) bool { return false }
+	if p == "" {
+		skip = func(n string) bool { _, clash := s.shares.find(n); return clash }
+	}
+	err = addToZip(z, at, "", skip)
+	if p == "" {
+		for _, it := range s.shares.list() {
+			if err != nil {
+				break
 			}
-			return nil
+			if _, gone := os.Stat(it.Path); gone != nil {
+				continue // an unplugged drive should not spoil the rest
+			}
+			var sub spot
+			if sub, err = s.resolve(it.Name); err == nil {
+				err = addToZip(z, sub, it.Name, func(string) bool { return false })
+				sub.close()
+			}
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		rel := p
-		if dir != "." {
-			rel = strings.TrimPrefix(p, dir+"/")
-		}
-		// Stored, not compressed: photos and videos would not shrink anyway.
-		out, err := z.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Store, Modified: info.ModTime()})
-		if err != nil {
-			return err
-		}
-		f, err := s.root.Open(p)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		_, err = io.Copy(out, f)
-		return err
-	})
+	}
 	if err == nil {
 		err = z.Close()
 	}
@@ -266,16 +311,74 @@ func (s *server) getZip(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func zipHeaders(w http.ResponseWriter, p string) {
+	name := "Driftdrop"
+	if p != "" {
+		name = path.Base(p)
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".zip"}))
+}
+
+// addToZip adds a folder's contents, or one file, under the name prefix.
+// skip leaves out names at the folder's own top level.
+func addToZip(z *zip.Writer, at spot, prefix string, skip func(string) bool) error {
+	return fs.WalkDir(at.root.FS(), at.rel, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := prefix
+		if p != at.rel {
+			inner := p
+			if at.rel != "." {
+				inner = strings.TrimPrefix(p, at.rel+"/")
+			}
+			if hidden(d.Name()) || skip(inner) {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			rel = path.Join(prefix, inner)
+		}
+		if d.IsDir() || !isFile(d.Type()) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		// Stored, not compressed: photos and videos would not shrink anyway.
+		out, err := z.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Store, Modified: info.ModTime()})
+		if err != nil {
+			return err
+		}
+		f, err := at.root.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = io.Copy(out, f)
+		return err
+	})
+}
+
 func (s *server) deleteFile(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.AllowDelete {
 		fail(w, http.StatusForbidden, "deleting is turned off")
 		return
 	}
-	p, err := cleanPath(r.URL.Query().Get("path"))
-	if err != nil || p == "." {
-		fail(w, http.StatusBadRequest, errBadPath.Error())
+	at, err := s.resolve(r.URL.Query().Get("path"))
+	if err != nil {
+		fileError(w, err)
 		return
 	}
+	defer at.close()
+	if at.shared || at.rel == "." {
+		fail(w, http.StatusForbidden, "that can only be changed on the sharing computer")
+		return
+	}
+	p := at.rel
 	info, err := s.root.Lstat(p)
 	if err != nil {
 		fileError(w, err)
@@ -294,6 +397,8 @@ func (s *server) deleteFile(w http.ResponseWriter, r *http.Request) {
 
 func fileError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errBadPath):
+		fail(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		fail(w, http.StatusNotFound, "that file or folder is no longer there")
 	case errors.Is(err, fs.ErrPermission):
