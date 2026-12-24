@@ -94,4 +94,4 @@ go test ./...
 
 The web page is plain HTML, CSS and JavaScript in [`web`](web), built into the program. There is no separate front-end build.
 
-To publish a release, push a tag such as `v0.1.0`. GitHub Actions then builds every download.
+To publish a release, create one on the [Releases](../../releases/new) page with a new tag such as `v0.1.0`, or push the tag. GitHub Actions then builds every download and attaches it.
