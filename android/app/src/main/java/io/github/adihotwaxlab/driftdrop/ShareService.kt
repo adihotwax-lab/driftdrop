@@ -280,6 +280,7 @@ class ShareService : Service() {
 /** Shares again after a restart or an update, if sharing was on. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (!ShareService.prefs(context).getBoolean(ShareService.PREF_SHARING, false)) return
         try {
             ShareService.start(context)

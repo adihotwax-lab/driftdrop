@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    @SuppressLint("GestureBackNavigation") // newer versions use the callback set in onCreate
     @Deprecated("Used before Android 13")
     override fun onBackPressed() = goBack()
 
