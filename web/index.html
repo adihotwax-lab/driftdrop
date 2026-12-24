@@ -24,7 +24,7 @@
 <main id="login" hidden>
   <form id="login-form">
     <h2>Enter the password</h2>
-    <p>It is shown on the computer that is sharing.</p>
+    <p>It is shown in the Driftdrop app that is sharing.</p>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
     <p id="login-error" class="error" role="alert"></p>
@@ -33,6 +33,8 @@
 </main>
 
 <main id="app" hidden>
+  <div class="column">
+  <div id="asks" role="alert"></div>
   <section id="files" aria-label="Files">
     <p id="notice" class="notice" role="status" hidden></p>
     <div class="bar">
@@ -41,14 +43,33 @@
     </div>
     <div id="add">
       <input id="picker" type="file" multiple hidden>
-      <button id="share-here" class="main" hidden>Share from this computer</button>
-      <button id="pick" class="main">Add files</button>
-      <span class="drop-hint">or drop them anywhere on this page</span>
+      <button id="share-here" class="main" hidden>Share from this device</button>
+      <input id="mine-picker" type="file" multiple hidden>
+      <input id="mine-folder-picker" type="file" webkitdirectory hidden>
+      <button id="mine-pick" class="main" hidden>Share photos or files</button>
+      <button id="mine-folder" hidden>Share a folder</button>
+      <button id="pick">Send files here</button>
+      <p id="add-note"></p>
     </div>
     <ul id="sending" aria-label="Files being sent"></ul>
     <ul id="list"></ul>
     <p id="empty" hidden></p>
   </section>
+
+  <section id="people" aria-labelledby="people-title">
+    <h2 id="people-title">Who can see your files</h2>
+    <p id="people-none">Nobody yet. When a device wants to open your files, you are asked here.</p>
+    <ul id="people-list"></ul>
+    <label class="check"><input id="anyone" type="checkbox"> <span>Let anyone with the password in without asking me</span></label>
+    <label class="field" for="my-name">This device is called</label>
+    <input id="my-name" type="text" maxlength="40" autocomplete="off">
+  </section>
+
+  <section id="activity" aria-labelledby="activity-title" hidden>
+    <h2 id="activity-title">Opened by others</h2>
+    <ul id="activity-list"></ul>
+  </section>
+  </div>
 
   <aside id="connect" aria-label="Connect a device">
     <h2>Connect a device</h2>
@@ -59,6 +80,11 @@
       <dt>Address</dt><dd><code id="address"></code> <button id="copy" class="quiet">Copy</button></dd>
       <dt>Password</dt><dd><code id="shown-password"></code></dd>
     </dl>
+    <form id="add-device" hidden>
+      <label class="field" for="add-address">A device with the Driftdrop app isn't showing? Type its address.</label>
+      <div class="inline"><input id="add-address" type="text" placeholder="192.168.1.5:8080" autocapitalize="none" autocomplete="off" spellcheck="false" required><button>Add</button></div>
+      <p id="add-result" role="status"></p>
+    </form>
     <div id="internet" hidden>
       <h3>Reach these files from anywhere</h3>
       <p id="internet-text"></p>
@@ -68,7 +94,7 @@
 </main>
 
 <dialog id="chooser" aria-labelledby="chooser-title">
-  <h2 id="chooser-title">Share from this computer</h2>
+  <h2 id="chooser-title">Share from this device</h2>
   <p>Files stay where they are. Connected devices can open and download them, but not change them.</p>
   <div class="bar">
     <span id="chooser-path"></span>
@@ -95,6 +121,7 @@
     <button id="viewer-next">Next</button>
   </div>
 </dialog>
+<div id="toast" role="status" hidden></div>
 <noscript><p class="notice">Driftdrop needs JavaScript turned on.</p></noscript>
 </body>
 </html>

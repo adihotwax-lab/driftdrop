@@ -526,7 +526,7 @@ func (p *peers) start() {
 		for ctx.Err() == nil {
 			if time.Since(announced) > announceEach {
 				announced = time.Now()
-				p.announce()
+				p.announce(ctx)
 			}
 			if time.Since(retried) > 3*peerRest {
 				retried = time.Now()
@@ -588,14 +588,19 @@ func (p *peers) retrySaved(ctx context.Context) {
 	}
 }
 
-func (p *peers) announce() {
-	if p.udp == nil {
-		return
-	}
+func (p *peers) announce(ctx context.Context) {
+	lc := net.ListenConfig{Control: socketControl}
 	b, _ := json.Marshal(announcement{App: "driftdrop", ID: p.id, Port: p.s.cfg.Port})
 	for _, a := range p.s.addresses() {
-		if ip := net.ParseIP(a.Broadcast); ip != nil {
-			p.udp.WriteToUDP(b, &net.UDPAddr{IP: ip, Port: discoveryPort})
+		ip := net.ParseIP(a.Broadcast)
+		if ip == nil {
+			continue
+		}
+		// Sending from the address itself makes the broadcast leave through the
+		// right adapter, even when the default route is mobile data or a VPN.
+		if c, err := lc.ListenPacket(ctx, "udp4", net.JoinHostPort(a.IP, "0")); err == nil {
+			c.WriteTo(b, &net.UDPAddr{IP: ip, Port: discoveryPort})
+			c.Close()
 		}
 	}
 }
