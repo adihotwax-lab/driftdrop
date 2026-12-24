@@ -1,5 +1,6 @@
 package io.github.adihotwaxlab.driftdrop
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.wifi.WifiManager
@@ -18,6 +19,7 @@ object Hotspot {
     var details: Details? = null
         private set
 
+    @SuppressLint("MissingPermission") // MainActivity asks first, and a refusal ends in onFailed
     fun start(context: Context, onReady: (Details) -> Unit, onFailed: () -> Unit) {
         details?.let { return onReady(it) }
         val wifi = context.applicationContext.getSystemService(WifiManager::class.java)

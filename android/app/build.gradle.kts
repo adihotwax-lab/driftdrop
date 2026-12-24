@@ -21,6 +21,7 @@ android {
     }
     // The Go program is packed as a "library", because Android only lets an app
     // run programs that the installer unpacked. See build-native.sh.
+    lint { textReport = true }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
