@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -588,6 +589,30 @@ func (p *peers) retrySaved(ctx context.Context) {
 	}
 }
 
+// canBroadcast is false on iOS, where Apple has to approve each app that does.
+var canBroadcast = runtime.GOOS != "ios"
+
+// announceTo lists where to announce this device. Without broadcasts, that is
+// each address near our own. It covers a usual home network or hotspot; on a
+// larger one, the other device's broadcast can't help either, so the owner may
+// have to type an address.
+func announceTo(own string, broadcast net.IP) []net.IP {
+	if canBroadcast {
+		return []net.IP{broadcast}
+	}
+	ip := net.ParseIP(own).To4()
+	if ip == nil {
+		return nil
+	}
+	var out []net.IP
+	for last := 1; last < 255; last++ {
+		if byte(last) != ip[3] {
+			out = append(out, net.IPv4(ip[0], ip[1], ip[2], byte(last)))
+		}
+	}
+	return out
+}
+
 func (p *peers) announce(ctx context.Context) {
 	lc := net.ListenConfig{Control: socketControl}
 	b, _ := json.Marshal(announcement{App: "driftdrop", ID: p.id, Port: p.s.cfg.Port})
@@ -599,7 +624,9 @@ func (p *peers) announce(ctx context.Context) {
 		// Sending from the address itself makes the broadcast leave through the
 		// right adapter, even when the default route is mobile data or a VPN.
 		if c, err := lc.ListenPacket(ctx, "udp4", net.JoinHostPort(a.IP, "0")); err == nil {
-			c.WriteTo(b, &net.UDPAddr{IP: ip, Port: discoveryPort})
+			for _, to := range announceTo(a.IP, ip) {
+				c.WriteTo(b, &net.UDPAddr{IP: to, Port: discoveryPort})
+			}
 			c.Close()
 		}
 	}

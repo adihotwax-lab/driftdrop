@@ -645,7 +645,14 @@ async function shareHere(path) {
   }
 }
 
-$("share-here").addEventListener("click", () => { look(""); $("chooser").showModal(); });
+$("share-here").addEventListener("click", () => {
+  if (share.platform === "ios") { // only the system's own picker can open folders there
+    location.href = "driftdrop:pick";
+    return;
+  }
+  look("");
+  $("chooser").showModal();
+});
 $("chooser-up").addEventListener("click", () => look(looking.parent));
 $("chooser-folder").addEventListener("click", () => shareHere(looking.path));
 $("chooser-close").addEventListener("click", () => $("chooser").close());
@@ -685,7 +692,8 @@ function showShare() {
       ? "Works from anywhere. Anyone with this address and password can ask to open your files."
       : "Scan with the camera of a device on the same Wi-Fi. No Wi-Fi? Turn on a hotspot on one device and join it from the others.";
 
-  $("internet").hidden = $("add-device").hidden = !share.host;
+  $("add-device").hidden = !share.host;
+  $("internet").hidden = !share.host || share.platform === "ios"; // no helper program can run there
   const { state, error } = share.internet;
   $("internet-text").textContent = {
     off: "Off. Only devices on this network can connect.",

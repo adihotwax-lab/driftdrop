@@ -401,6 +401,10 @@ func (s *server) setInternet(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	if req.On && runtime.GOOS == "ios" {
+		fail(w, http.StatusNotImplemented, "An iPhone or iPad can't open an internet link.")
+		return
+	}
 	if req.On {
 		s.tunnel.start()
 	} else {

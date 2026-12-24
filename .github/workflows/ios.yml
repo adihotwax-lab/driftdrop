@@ -1,0 +1,51 @@
+name: iPhone and iPad
+# Mac machines use up the free minutes ten times as fast, so this runs only when
+# something in the app itself changed.
+on:
+  pull_request:
+    paths: ["ios/**", "app_ios.go", "library.go", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write # for the draft release
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      VERSION_NAME: 0.2.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: brew install --quiet xcodegen
+      - name: Build the Go program
+        run: ios/build-core.sh && go build -o driftdrop .
+      - name: Build the app for the simulator and for iPhones
+        run: |
+          cd ios && xcodegen --quiet
+          build() { xcodebuild -quiet -project Driftdrop.xcodeproj -scheme Driftdrop -derivedDataPath build/derived CURRENT_PROJECT_VERSION=${{ github.run_number }} "$@" build; }
+          build -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          build -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+          mkdir -p build/ipa/Payload && cp -R build/derived/Build/Products/Release-iphoneos/Driftdrop.app build/ipa/Payload/
+          cd build/ipa && zip -qry ../../../driftdrop-ios-unsigned.ipa Payload
+      - name: Try it in a simulator next to the desktop version
+        run: |
+          sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'] == 'iPhone 17'))")
+          xcrun simctl boot "$sim" && xcrun simctl bootstatus "$sim" -b
+          sips -s format heic ios/App/Assets.xcassets/AppIcon.appiconset/icon.png --out testphoto.heic
+          python3 ios/test/e2e.py ios/build/derived/Build/Products/Debug-iphonesimulator/Driftdrop.app ./driftdrop shots "$sim" testphoto.heic
+      # A draft that only the owner sees, so that the newest build can be tried.
+      - name: Keep the newest build and screenshots in a draft release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-preview >/dev/null 2>&1 ||
+            gh release create ios-preview --draft --title "iPhone and iPad preview (unsigned)" --notes "Newest automatic build. Replaced each time."
+          [ ! -d shots ] || zip -qr ios-screenshots.zip shots
+          echo "$GITHUB_SHA" > commit.txt
+          gh release upload ios-preview --clobber $(ls driftdrop-ios-unsigned.ipa ios-screenshots.zip commit.txt 2>/dev/null)
