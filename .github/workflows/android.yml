@@ -5,6 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,6 +41,8 @@ jobs:
           retention-days: 14
   device:
     needs: build
+    permissions:
+      contents: write # for the draft release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -67,6 +72,18 @@ jobs:
           name: screenshots
           path: shots
           retention-days: 14
+      # A draft that only the owner sees, so that the newest build can be signed and tried.
+      - name: Keep the newest build and screenshots in a draft release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-preview >/dev/null 2>&1 ||
+            gh release create android-preview --draft --title "Android preview (unsigned)" --notes "Newest automatic build. Replaced each time."
+          cp apk/release/app-release-unsigned.apk driftdrop-unsigned.apk
+          (cd shots && zip -qr ../screenshots.zip .)
+          echo "$GITHUB_SHA" > commit.txt
+          gh release upload android-preview --clobber driftdrop-unsigned.apk screenshots.zip commit.txt
   lint:
     runs-on: ubuntu-latest
     steps:
