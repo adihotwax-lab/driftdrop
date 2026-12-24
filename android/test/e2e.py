@@ -41,7 +41,7 @@ def until(what, fn, seconds=40):
             last = e
         time.sleep(0.7)
     shot("failed")
-    raise SystemExit(f"FAILED: {what} ({last})\n" + adb("logcat", "-d", "-t", "150", "Driftdrop:V", "AndroidRuntime:E", "*:S"))
+    raise SystemExit(f"FAILED: {what} ({last})\n" + adb("logcat", "-d", "Driftdrop:V", "AndroidRuntime:E", "*:S"))
 
 
 def call(port, key, method, path, body=None, raw=False):
@@ -135,7 +135,7 @@ try:
     until("the computer lists the phone", lambda: any(d["id"] == phone_id for d in call(PC, PC_KEY, "GET", "/api/share")["devices"]))
     there = dict(device=phone_id)
     assert status(PC, PC_KEY, "GET", "/api/files?" + q(**there)) == 403, "files were visible before Allow"
-    call(PC, PC_KEY, "POST", f"/api/access/{phone_id}")
+    until("the computer asks the phone", lambda: status(PC, PC_KEY, "POST", f"/api/access/{phone_id}") < 300)
     until("the phone shows a request notification", lambda: "Test PC wants to see your files" in shell("dumpsys notification --noredact"))
     shell("cmd statusbar expand-notifications")
     time.sleep(2)
@@ -157,7 +157,7 @@ try:
 
     # Phone to computer, saved by the app's own downloader.
     until("the phone lists the computer", lambda: any(d["id"] == pc_id for d in call(PHONE, phone_key, "GET", "/api/share")["devices"]))
-    call(PHONE, phone_key, "POST", f"/api/access/{pc_id}")
+    until("the phone asks the computer", lambda: status(PHONE, phone_key, "POST", f"/api/access/{pc_id}") < 300)
     until("the computer gets the request", lambda: any(d["id"] == phone_id and d["theirs"] == "asked" for d in call(PC, PC_KEY, "GET", "/api/share")["devices"]))
     call(PC, PC_KEY, "PUT", f"/api/access/{phone_id}", {"state": "allowed"})
     until("the phone may look after Allow", lambda: status(PHONE, phone_key, "GET", "/api/files?" + q(device=pc_id)) == 200)
