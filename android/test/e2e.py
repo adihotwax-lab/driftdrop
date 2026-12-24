@@ -7,7 +7,8 @@ import xml.etree.ElementTree as ET
 
 APK, DESKTOP, SHOTS = sys.argv[1:4]
 PKG = "io.github.adihotwaxlab.driftdrop"
-PHONE, PC = 18080, 8080
+# The computer learns the phone's port from the phone, so both sides must use 8080 for it.
+PHONE, PC = 8080, 8081
 PC_KEY = "e2e-test-host-key-0123456789abcdef"
 os.makedirs(SHOTS, exist_ok=True)
 
@@ -170,7 +171,8 @@ try:
 
     # The owner changes their mind.
     call(PHONE, phone_key, "PUT", f"/api/access/{pc_id}", {"state": "blocked"})
-    assert status(PC, PC_KEY, "GET", "/api/files?" + q(**there)) == 403, "still visible after Block"
+    got = status(PC, PC_KEY, "GET", "/api/files?" + q(**there))
+    assert got == 403, f"answer {got} after Block"
     print("ok: Block takes effect at once")
 
     # Sharing goes on with the app closed, and comes back if the program dies.

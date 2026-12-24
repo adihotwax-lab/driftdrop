@@ -353,7 +353,10 @@ class MainActivity : Activity() {
     private fun text(s: String, size: Float, bold: Boolean = false, top: Int = 0, bottom: Int = 0) = TextView(this).apply {
         text = s
         textSize = size
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        if (bold) {
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.ink))
+        }
         setPadding(0, dp(top), 0, dp(bottom))
     }
 

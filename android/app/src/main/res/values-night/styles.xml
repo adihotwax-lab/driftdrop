@@ -1,4 +1,5 @@
 <resources>
+    <color name="ink">#e6f0f2</color>
     <color name="page">#0f1d24</color>
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
