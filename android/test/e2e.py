@@ -93,8 +93,8 @@ os.makedirs(f"{tmp}/pc")
 with open(f"{tmp}/pc/report.pdf", "wb") as f:
     f.write(report)
 
-adb("root")
-adb("wait-for-device")
+until("the emulator gives root", lambda: "already running as root" in adb("root") or adb("wait-for-device"))
+until("the emulator's storage is ready", lambda: "Android" in shell("ls /sdcard/"))
 shell("mkdir -p /sdcard/DCIM/Camera")
 adb("push", f"{tmp}/holiday.jpg", "/sdcard/DCIM/Camera/holiday.jpg")
 adb("install", "-r", APK)
