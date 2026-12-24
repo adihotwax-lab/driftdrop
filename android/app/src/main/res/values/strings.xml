@@ -1,0 +1,56 @@
+<resources>
+    <string name="app_name">Driftdrop</string>
+
+    <string name="setup_title">Share this phone\'s files</string>
+    <string name="setup_text">Nearby devices with Driftdrop can ask to see your photos, videos and files. Nobody sees anything until you tap Allow for that device, and you can change your mind later.</string>
+    <string name="setup_files">Access to files</string>
+    <string name="setup_files_text">Lets Driftdrop offer your photos, videos and folders without copying them.</string>
+    <string name="setup_notify">Notifications</string>
+    <string name="setup_notify_text">Tells you when a device asks for access, and when it opens your files.</string>
+    <string name="setup_battery">Keep sharing in the background</string>
+    <string name="setup_battery_text">Without this, the phone may stop sharing when the screen is off.</string>
+    <string name="setup_allow">Allow</string>
+    <string name="setup_done">Allowed</string>
+    <string name="setup_start">Start sharing</string>
+    <string name="setup_start_anyway">Continue without sharing my files</string>
+
+    <string name="starting">Starting Driftdrop</string>
+    <string name="start_failed">Driftdrop could not start. Close it and open it again.</string>
+    <string name="hotspot">No Wi-Fi? Use a hotspot</string>
+    <string name="stop">Stop sharing</string>
+
+    <string name="hotspot_title">Join this phone\'s hotspot</string>
+    <string name="hotspot_text">Scan this with the other device\'s camera, or join the Wi-Fi network by hand. It has no internet, and that is fine. If the device asks, stay connected anyway.</string>
+    <string name="hotspot_name">Network: %1$s</string>
+    <string name="hotspot_password">Password: %1$s</string>
+    <string name="hotspot_off">Turn off hotspot</string>
+    <string name="hotspot_failed">The phone could not start a hotspot here. Turn on location, turn off any other hotspot and try again, or turn one on in Settings.</string>
+    <string name="hotspot_settings">Open Settings</string>
+    <string name="close">Close</string>
+
+    <string name="channel_sharing">Sharing is on</string>
+    <string name="channel_requests">Devices asking for access</string>
+    <string name="channel_access">When someone opens your files</string>
+    <string name="channel_downloads">Downloads</string>
+
+    <string name="sharing_title">Sharing with nearby devices</string>
+    <string name="sharing_text">Only devices you allow can see your files.</string>
+    <string name="unnamed_device">A device</string>
+    <string name="request_title">%1$s wants to see your files</string>
+    <string name="request_text">You only need to answer once, and you can change it later in the app.</string>
+    <string name="request_code">Both devices should show %1$s.</string>
+    <string name="request_via">It is connecting through %1$s.</string>
+    <string name="allow">Allow</string>
+    <string name="block">Block</string>
+    <string name="access_view">Opened %1$s</string>
+    <string name="access_download">Downloaded %1$s</string>
+    <string name="access_browse">Looked in %1$s</string>
+    <string name="access_browse_all">Looked through your shared folders</string>
+    <string name="answer_failed">That was not saved. Open Driftdrop and try again.</string>
+    <string name="saved">Saved in Download/Driftdrop</string>
+    <string name="saved_name">Saved %1$s in Download/Driftdrop</string>
+    <string name="download_failed">The download did not finish</string>
+    <string name="download_retry">Check that both devices are still connected, then try again.</string>
+    <string name="downloading">Downloading</string>
+    <string name="no_app">No app on this phone can open that.</string>
+</resources>

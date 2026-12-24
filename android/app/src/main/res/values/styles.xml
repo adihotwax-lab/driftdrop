@@ -1,0 +1,10 @@
+<resources>
+    <color name="icon_background">#17323c</color>
+    <color name="ink">#14282f</color>
+    <color name="page">#dfe9ec</color>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">#0b6b7a</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
