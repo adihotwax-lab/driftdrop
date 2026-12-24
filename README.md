@@ -12,20 +12,21 @@ Nobody can open anything until its owner taps **Allow**.
 
 - **Works with no internet.** The devices only need to be on the same Wi-Fi or hotspot.
 - **Nothing to upload.** Files stay where they are. Others open photos, videos, music and PDFs directly, or download them.
-- **Every device can share at once.** Each owner is asked once per device, sees what gets opened, and can change the answer at any time.
+- **Every device can share at once.** Each owner is asked once per device, gets a notification when something is opened, and can change the answer at any time.
 - **Works across systems.** The app runs on Windows, macOS and Linux. Any device with a current browser can join, including iPhone, iPad and Android.
 - **Can be reached from anywhere, if you want.** Turn on the internet link and share its address and password.
 
 ## Start sharing
 
-1. Download the file for your computer from [Releases](../../releases/latest), or [build it yourself](#build-it-yourself).
-2. Run it. On macOS and Linux, make it executable first:
+1. Download Driftdrop from [Releases](../../releases/latest), or [build it yourself](#build-it-yourself).
 
-   ```sh
-   chmod +x driftdrop-macos-arm64
-   ./driftdrop-macos-arm64
-   ```
+   | System | Download |
+   | --- | --- |
+   | Windows | `driftdrop-windows-setup.exe` installs it. `driftdrop-windows-amd64.exe` runs without installing. |
+   | macOS | `driftdrop-macos.zip`. Unpack it and move Driftdrop to Applications. |
+   | Linux | `driftdrop-linux-amd64` or `driftdrop-linux-arm64`. Run `chmod +x` on it first. |
 
+2. Open it. Driftdrop keeps running as an icon in the tray or menu bar. Click it to open the window, to start Driftdrop with your computer, or to quit.
 3. Your page opens with a QR code. Scan it with a phone or tablet. Other computers running Driftdrop appear in the list of devices by themselves.
 4. When a device asks to see your files, choose **Allow** or **Don't allow**.
 
@@ -100,9 +101,11 @@ You need [Go](https://go.dev/dl/) 1.25 or newer.
 ```sh
 git clone https://github.com/adihotwax-lab/driftdrop
 cd driftdrop
-go build .
+go build -tags desktop .   # leave out "-tags desktop" for a plain command-line program
 go test ./...
 ```
+
+`packaging/build.sh` makes the downloads.
 
 [`docs/device-protocol.md`](docs/device-protocol.md) describes how devices find and talk to each other. The web page is plain HTML, CSS and JavaScript in [`web`](web), built into the program. There is no separate front-end build.
 
