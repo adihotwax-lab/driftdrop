@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Driftdrop</title>
+<meta name="theme-color" content="#dfe9ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Driftdrop">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <img src="/icon.svg" alt="" width="36" height="36">
+  <h1>Driftdrop</h1>
+  <p id="where"></p>
+  <button id="leave" class="quiet" hidden>Sign out</button>
+</header>
+
+<main id="login" hidden>
+  <form id="login-form">
+    <h2>Enter the password</h2>
+    <p>It is shown on the computer that is sharing.</p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    <p id="login-error" class="error" role="alert"></p>
+    <button class="main">See the files</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <section id="files" aria-label="Files">
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div class="bar">
+      <nav id="crumbs" aria-label="Folder"></nav>
+      <a id="zip" class="button quiet" hidden>Download all</a>
+    </div>
+    <div id="add">
+      <input id="picker" type="file" multiple hidden>
+      <button id="pick" class="main">Add files</button>
+      <span class="drop-hint">or drop them anywhere on this page</span>
+    </div>
+    <ul id="sending" aria-label="Files being sent"></ul>
+    <ul id="list"></ul>
+    <p id="empty" hidden></p>
+  </section>
+
+  <aside id="connect" aria-label="Connect a device">
+    <h2>Connect a device</h2>
+    <div id="tabs" role="group" aria-label="Kind of link"></div>
+    <div id="link"></div>
+    <p id="link-help"></p>
+    <dl>
+      <dt>Address</dt><dd><code id="address"></code> <button id="copy" class="quiet">Copy</button></dd>
+      <dt>Password</dt><dd><code id="shown-password"></code></dd>
+    </dl>
+    <div id="internet" hidden>
+      <h3>Reach these files from anywhere</h3>
+      <p id="internet-text"></p>
+      <button id="internet-switch"></button>
+    </div>
+  </aside>
+</main>
+<noscript><p class="notice">Driftdrop needs JavaScript turned on.</p></noscript>
+</body>
+</html>
