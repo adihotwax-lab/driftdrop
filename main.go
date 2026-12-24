@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,9 +25,16 @@ var version = "dev"
 
 const defaultPort = 8080
 
+// The desktop app replaces these; see desktop.go.
+var (
+	showPage  = openBrowser
+	showError = func(msg string) { fmt.Fprintln(os.Stderr, "driftdrop:", msg) }
+	runShell  func(s *server, stop func(), done <-chan struct{})
+)
+
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "driftdrop:", err)
+		showError(err.Error())
 		os.Exit(1)
 	}
 }
@@ -118,6 +126,17 @@ func run() error {
 		*name = strings.TrimSuffix(*name, ".local")
 	}
 
+	if u, folderInUse := runningCopy(filepath.Join(data, "devices.json")); u != "" {
+		if only && folder != folderInUse {
+			return errors.New("Driftdrop is already running. Stop it first, or use --data-dir to run a second one")
+		}
+		fmt.Println("Driftdrop is already running.")
+		if !*noOpen {
+			showPage(u)
+		}
+		return nil
+	}
+
 	ln, err := listen(*port)
 	if err != nil {
 		return err
@@ -171,7 +190,19 @@ func run() error {
 		}()
 	}
 	if !*noOpen {
-		openBrowser(srv.hostURL())
+		showPage(srv.hostURL())
+	}
+	if runShell != nil {
+		ended := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+			case err := <-failed:
+				failed <- err
+			}
+			close(ended)
+		}()
+		runShell(srv, stop, ended) // keeps the main thread, which macOS insists on
 	}
 
 	select {
@@ -190,6 +221,46 @@ func run() error {
 
 func newHTTPServer(h http.Handler) *http.Server {
 	return &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+}
+
+// runningCopy finds a copy that already uses the same settings, so that two
+// don't overwrite each other's. It returns that copy's page and folder.
+func runningCopy(file string) (page, folder string) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", ""
+	}
+	var st savedState
+	if json.Unmarshal(b, &st) != nil || st.Port == 0 || st.HostKey == "" {
+		return "", ""
+	}
+	base := fmt.Sprintf("http://localhost:%d", st.Port)
+	req, err := http.NewRequest("GET", base+"/api/share", nil)
+	if err != nil {
+		return "", ""
+	}
+	c := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}} // never through a proxy
+	hello, err := c.Get(base + "/api/hello")
+	if err != nil {
+		return "", ""
+	}
+	defer hello.Body.Close()
+	var who struct{ ID string }
+	json.NewDecoder(io.LimitReader(hello.Body, 4<<10)).Decode(&who)
+	if who.ID == "" || who.ID != st.NodeID {
+		return "", "" // something else took the port, so keep the key from it
+	}
+	req.Header.Set("Authorization", "Bearer "+st.HostKey)
+	res, err := c.Do(req)
+	if err != nil {
+		return "", ""
+	}
+	defer res.Body.Close()
+	var got struct{ Folder string }
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&got) != nil {
+		return "", ""
+	}
+	return base + "/#h=" + st.HostKey, got.Folder
 }
 
 func listen(port int) (net.Listener, error) {
