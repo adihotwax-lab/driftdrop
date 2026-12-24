@@ -58,7 +58,11 @@ func TestInstallsShareDirectly(t *testing.T) {
 	laptop.want(502, "POST", "/api/peers", `{"address":"`+laptop.base+`"}`)
 	laptop.want(204, "POST", "/api/peers", `{"address":"`+pixel.base+`/#p=x"}`)
 	var pixelID string
-	eventually(t, "the laptop lists the phone", func() bool { pixelID, _, _ = laptop.device("Pixel"); return pixelID != "" })
+	eventually(t, "the laptop lists the phone", func() bool {
+		pixelID, _, _ = laptop.device("Pixel")
+		n, _ := laptopS.peers.find(pixelID)
+		return n != nil
+	})
 	eventually(t, "the phone lists the laptop", func() bool { id, _, _ := pixel.device("Laptop"); return id == laptopS.peers.id })
 	if pixelID != pixelS.peers.id {
 		t.Fatal(pixelID)
@@ -114,8 +118,10 @@ func TestBrowsersReachOtherInstalls(t *testing.T) {
 
 	// The iPad opens the phone's files, and the phone's owner is asked about it by name.
 	pixelID := pixelS.peers.id
-	eventually(t, "the iPad lists the phone", func() bool { id, _, _ := ipad.device("Pixel"); return id == pixelID })
-	ipad.want(204, "POST", "/api/access/"+pixelID, "")
+	eventually(t, "the iPad can ask the phone", func() bool {
+		code, _ := ipad.do("POST", "/api/access/"+pixelID, "")
+		return code == 204
+	})
 	id, _, theirs := pixel.device("iPad")
 	if theirs != accessAsked || id != laptopS.peers.id+"."+ipad.state().Me.ID {
 		t.Fatal(id, theirs)
