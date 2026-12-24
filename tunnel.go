@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -35,7 +37,7 @@ type tunnel struct {
 }
 
 func newTunnel(h http.Handler) *tunnel {
-	return &tunnel{handler: h, command: "cloudflared", st: tunnelStatus{State: "off"}}
+	return &tunnel{handler: h, command: cmp.Or(os.Getenv("DRIFTDROP_CLOUDFLARED"), "cloudflared"), st: tunnelStatus{State: "off"}}
 }
 
 func (t *tunnel) status() tunnelStatus {

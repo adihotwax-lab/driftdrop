@@ -38,14 +38,15 @@ type upload struct {
 }
 
 type uploads struct {
-	root *os.Root
-	dir  string // this run's own folder for unfinished files
+	root  *os.Root
+	taken func(string) bool // names used by items shared in place
+	dir   string            // this run's own folder for unfinished files
 
 	mu  sync.Mutex
 	all map[string]*upload
 }
 
-func newUploads(root *os.Root) *uploads {
+func newUploads(root *os.Root, taken func(string) bool) *uploads {
 	// Clear what a crashed run left behind, but not another running copy's files.
 	if d, err := root.Open(uploadDir); err == nil {
 		items, _ := d.ReadDir(-1)
@@ -56,7 +57,7 @@ func newUploads(root *os.Root) *uploads {
 			}
 		}
 	}
-	return &uploads{root: root, dir: path.Join(uploadDir, rand.Text()), all: map[string]*upload{}}
+	return &uploads{root: root, taken: taken, dir: path.Join(uploadDir, rand.Text()), all: map[string]*upload{}}
 }
 
 func (u *uploads) close() {
@@ -116,7 +117,7 @@ func (u *uploads) drop(id string) {
 
 // finish moves a complete file into the shared folder. Call with up.mu held.
 func (u *uploads) finish(up *upload) error {
-	name, err := reserveName(u.root, up.dir, up.name)
+	name, err := reserveName(u.root, up.dir, up.name, u.taken)
 	if err != nil {
 		return err
 	}
@@ -141,11 +142,21 @@ func (s *server) createUpload(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	dir, err := cleanPath(req.Path)
-	if err != nil || req.Size < 0 {
-		fail(w, http.StatusBadRequest, errBadPath.Error())
+	at, err := s.resolve(req.Path)
+	if err != nil {
+		fileError(w, err)
 		return
 	}
+	defer at.close()
+	if at.shared {
+		fail(w, http.StatusForbidden, "files can't be added to that folder from here")
+		return
+	}
+	if req.Size < 0 {
+		fail(w, http.StatusBadRequest, "that request could not be read")
+		return
+	}
+	dir := at.rel
 	if info, err := s.root.Stat(dir); err != nil {
 		fileError(w, err)
 		return

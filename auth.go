@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	sessionCookie = "driftdrop_session"
-	sessionLife   = 30 * 24 * time.Hour
+	deviceCookie  = "driftdrop_device" // the device's own secret
+	hostCookie    = "driftdrop_owner"  // held by the owner's page only
+	cookieLife    = 400 * 24 * time.Hour
 	maxFailures   = 10
 	failureWindow = 5 * time.Minute
 )
@@ -42,27 +43,14 @@ func sameSecret(a, b string) bool {
 	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
 }
 
-type session struct {
-	host    bool
-	expires time.Time
-}
-
 type failures struct {
 	count int
 	until time.Time
 }
 
 type auth struct {
-	password string
-	hostKey  string // opens the owner's page; never shown to other devices
-
-	mu       sync.Mutex
-	sessions map[string]session
-	failed   map[string]failures
-}
-
-func newAuth(password string) *auth {
-	return &auth{password: password, hostKey: rand.Text(), sessions: map[string]session{}, failed: map[string]failures{}}
+	mu     sync.Mutex
+	failed map[string]failures
 }
 
 func (a *auth) blocked(client string) bool {
@@ -83,39 +71,6 @@ func (a *auth) recordFailure(client string) {
 	}
 	f := a.failed[client]
 	a.failed[client] = failures{f.count + 1, now.Add(failureWindow)}
-}
-
-func (a *auth) newSession(host bool) string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := time.Now()
-	for k, s := range a.sessions {
-		if now.After(s.expires) {
-			delete(a.sessions, k)
-		}
-	}
-	token := rand.Text()
-	a.sessions[token] = session{host, now.Add(sessionLife)}
-	return token
-}
-
-func (a *auth) endSession(r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		a.mu.Lock()
-		delete(a.sessions, c.Value)
-		a.mu.Unlock()
-	}
-}
-
-func (a *auth) session(r *http.Request) (session, bool) {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return session{}, false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s, ok := a.sessions[c.Value]
-	return s, ok && time.Now().Before(s.expires)
 }
 
 // clientKey identifies who is guessing passwords. Only our own tunnel listener

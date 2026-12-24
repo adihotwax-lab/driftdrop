@@ -4,15 +4,17 @@
 
 ![The Driftdrop page on a laptop, with a file list and a QR code for connecting other devices](docs/laptop.png)
 
-Run Driftdrop on one computer. Every other device, whatever its system, scans a QR code and opens the shared folder in its browser. Files go straight between the devices, in both directions, with nothing to install on the phone or tablet.
+Run Driftdrop on a computer and its photos, videos and documents show up for the devices around it, like a cloud drive that never leaves the room. Other computers with Driftdrop find each other. Phones and tablets join by scanning a code, and share their own files from the browser.
+
+Nobody can open anything until its owner taps **Allow**.
 
 ## What it does
 
 - **Works with no internet.** The devices only need to be on the same Wi-Fi or hotspot.
-- **Works across systems.** The app runs on Windows, macOS and Linux. Any device with a current browser can connect, including iPhone, iPad and Android.
-- **Survives bad connections.** Files are sent in pieces, so an interrupted upload continues where it stopped.
+- **Nothing to upload.** Files stay where they are. Others open photos, videos, music and PDFs directly, or download them.
+- **Every device can share at once.** Each owner is asked once per device, sees what gets opened, and can change the answer at any time.
+- **Works across systems.** The app runs on Windows, macOS and Linux. Any device with a current browser can join, including iPhone, iPad and Android.
 - **Can be reached from anywhere, if you want.** Turn on the internet link and share its address and password.
-- **Never overwrites a file.** A second `photo.jpg` becomes `photo (1).jpg`.
 
 ## Start sharing
 
@@ -24,9 +26,12 @@ Run Driftdrop on one computer. Every other device, whatever its system, scans a 
    ./driftdrop-macos-arm64
    ```
 
-3. Your browser opens with a QR code. Scan it with the other device's camera, or type the address and password shown there.
+3. Your page opens with a QR code. Scan it with a phone or tablet. Other computers running Driftdrop appear in the list of devices by themselves.
+4. When a device asks to see your files, choose **Allow** or **Don't allow**.
 
-Driftdrop shares a folder named `Driftdrop` in your home folder. To share a different one:
+Driftdrop offers your Pictures, Videos (Movies on a Mac), Documents, Downloads and Desktop folders, plus a `Driftdrop` folder in your home folder where others can send you files. Open your own device in the list to stop sharing any of them, or choose **Share from this device** to add a folder or a single file.
+
+To share one folder and nothing else:
 
 ```sh
 driftdrop ~/Pictures/Trip
@@ -48,20 +53,24 @@ Browsers cannot send files over Bluetooth or AirDrop, so the devices do need one
 
 The link works while Driftdrop is running and changes each time you turn it on. It uses a Cloudflare Quick Tunnel, which Cloudflare offers for testing, with no promise of uptime. Traffic passes through Cloudflare's servers.
 
-Other apps can use the same address and password. The user name can be anything:
+Devices that come in this way still need your **Allow**. To let in anyone who has the password, for example while you are away, tick **Let anyone with the password in without asking me**. Other apps can then use the address and password too. The user name can be anything:
 
 ```sh
 curl -u me:PASSWORD "https://ADDRESS/api/files"
-curl -u me:PASSWORD -OJ "https://ADDRESS/api/file?path=photo.jpg"
+curl -u me:PASSWORD -OJ "https://ADDRESS/api/file?path=Pictures/photo.jpg"
 ```
 
 ## Options
 
 | Option | What it does |
 | --- | --- |
-| `--password` | Sets the password, at least 8 characters. Without it, you get a new random one each time. You can also set `DRIFTDROP_PASSWORD`. |
-| `--read-only` | Other devices can download but not add files. |
-| `--allow-delete` | Lets every signed-in device delete files. Off by default. |
+| `--password` | Sets the password, at least 8 characters. Without it, you get a random one that stays the same. You can also set `DRIFTDROP_PASSWORD`. |
+| `--new-password` | Makes a new random password, which signs every browser out. |
+| `--no-ask` | Lets anyone with the password see this computer's files without asking. |
+| `--read-only` | Others can't send files to the `Driftdrop` folder. |
+| `--allow-delete` | Lets allowed devices delete files in the `Driftdrop` folder. Off by default. Folders shared in place can never be changed. |
+| `--share "Name=/path"` | Offers this folder instead of the usual ones. Can be repeated. |
+| `--data-dir` | Keeps settings, permissions and this device's key here. |
 | `--internet` | Turns on the internet link at the start. |
 | `--port` | Uses this port instead of 8080. |
 | `--name` | Sets the name other devices see. |
@@ -71,15 +80,18 @@ Options go before the folder.
 
 ## Security
 
-- Nothing in the folder can be seen without the password. After 10 wrong passwords, a device has to wait five minutes.
-- Devices can only reach the shared folder. Hidden files, such as `.env`, are never shown.
-- **On local networks the connection is not encrypted**, because browsers do not accept secure certificates for local addresses without extra setup. On public Wi-Fi, use your own hotspot instead. The internet link is encrypted with HTTPS up to and from Cloudflare.
-- The QR code contains the password. Anyone who scans it can open the share.
+- **The owner decides.** Your files open only for devices you allowed. An answer covers everything you share, now and later, until you change it.
+- **Between two Driftdrop apps, everything is encrypted.** Each install has its own key, and permission belongs to that key, not to a name or address. The prompt shows a 6-digit code; check that the other device shows the same one.
+- **In a browser on the local network, the connection is not encrypted**, because browsers do not accept secure certificates for local addresses without extra setup. On public Wi-Fi, use your own hotspot instead. The internet link is encrypted with HTTPS up to and from Cloudflare.
+- The QR code contains the password. Anyone who scans it can join and ask for access. After 10 wrong passwords, a device has to wait five minutes.
+- Devices can't leave the shared folders. Hidden files, such as `.env`, are never shown.
 
-## What it can't do yet
+## What a phone's browser can't do
 
-- Phones and tablets can't be the sharing device, so at least one computer is needed. That takes a native mobile app.
-- Uploads pause if a phone locks its screen or leaves the page in the background, and continue when you return.
+- Share a whole photo library by itself. You pick the photos, files or, in some browsers, a folder.
+- Keep sharing in the background. Others can open the files only while the page is open and the screen is on.
+
+A native Android app is in the works for both.
 
 ## Build it yourself
 
@@ -92,6 +104,6 @@ go build .
 go test ./...
 ```
 
-The web page is plain HTML, CSS and JavaScript in [`web`](web), built into the program. There is no separate front-end build.
+[`docs/device-protocol.md`](docs/device-protocol.md) describes how devices find and talk to each other. The web page is plain HTML, CSS and JavaScript in [`web`](web), built into the program. There is no separate front-end build.
 
 To publish a release, create one on the [Releases](../../releases/new) page with a new tag such as `v0.1.0`, or push the tag. GitHub Actions then builds every download and attaches it.

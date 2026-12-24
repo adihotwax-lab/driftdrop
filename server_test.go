@@ -18,6 +18,8 @@ import (
 
 const testPassword = "correct-horse"
 
+var asks bool // tests about permission turn this on
+
 type client struct {
 	t    *testing.T
 	base string
@@ -34,7 +36,8 @@ func start(t *testing.T, cfg config) (*server, *client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(s.handler(false))
+	s.devices.Devices[computerID].Anyone = !asks
+	ts := httptest.NewServer(s.handler(fromNetwork))
 	t.Cleanup(func() { ts.Close(); s.Close() })
 	return s, newClient(t, ts.URL)
 }
@@ -120,6 +123,8 @@ func TestNothingWithoutPassword(t *testing.T) {
 		{"GET", "/api/share"}, {"GET", "/api/files"}, {"GET", "/api/file?path=a"}, {"GET", "/api/zip"},
 		{"DELETE", "/api/file?path=a"}, {"POST", "/api/uploads"}, {"GET", "/api/uploads/x"},
 		{"PUT", "/api/uploads/x"}, {"DELETE", "/api/uploads/x"}, {"POST", "/api/internet"},
+		{"GET", "/api/thumb?path=a"}, {"PUT", "/api/device"}, {"PUT", "/api/device/files"}, {"GET", "/api/device/jobs"},
+		{"POST", "/api/device/jobs/x"}, {"POST", "/api/access/computer"}, {"PUT", "/api/access/x"},
 	} {
 		c.want(401, r[0], r[1], "{}")
 	}
@@ -327,7 +332,7 @@ func TestInternetLink(t *testing.T) {
 	guest.login()
 	guest.want(403, "POST", "/api/internet", `{"on":true}`)
 	host := newClient(t, guest.base)
-	host.want(204, "POST", "/api/login", `{"hostKey":"`+s.auth.hostKey+`"}`)
+	host.want(204, "POST", "/api/login", `{"hostKey":"`+s.devices.HostKey+`"}`)
 	host.want(200, "POST", "/api/internet", `{"on":true}`)
 	for range 100 {
 		if s.tunnel.status().State != "starting" {
@@ -338,7 +343,7 @@ func TestInternetLink(t *testing.T) {
 	if st := s.tunnel.status(); st.State != "on" || st.URL != "https://calm-blue-sea.trycloudflare.com" {
 		t.Fatalf("%+v", st)
 	}
-	if got := guest.want(200, "GET", "/api/share", ""); !strings.Contains(got, "calm-blue-sea") || strings.Contains(got, s.auth.hostKey) {
+	if got := guest.want(200, "GET", "/api/share", ""); !strings.Contains(got, "calm-blue-sea") || strings.Contains(got, s.devices.HostKey) {
 		t.Fatal(got)
 	}
 	host.want(200, "POST", "/api/internet", `{"on":false}`)

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -31,13 +33,26 @@ func main() {
 
 func run() error {
 	port := flag.Int("port", 0, "port to listen on (default 8080, or the next free one)")
-	password := flag.String("password", "", "password other devices need (default: a new random one; DRIFTDROP_PASSWORD also works)")
+	password := flag.String("password", "", "password other devices need (default: a random one that is kept for next time; DRIFTDROP_PASSWORD also works)")
 	name := flag.String("name", "", "name shown to other devices (default: this computer's name)")
 	readOnly := flag.Bool("read-only", false, "let other devices download but not add files")
 	allowDelete := flag.Bool("allow-delete", false, "let signed-in devices delete files")
+	newPassword := flag.Bool("new-password", false, "make a new random password, which signs every device out")
+	noAsk := flag.Bool("no-ask", false, "let anyone with the password see this computer's files without asking")
 	internet := flag.Bool("internet", false, "also open a public internet link (needs cloudflared)")
 	noOpen := flag.Bool("no-open", false, "do not open the browser on start")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	dataDir := flag.String("data-dir", "", "where to keep settings, permissions and this device's key")
+	addressFile := flag.String("addresses-file", "", "file with this device's addresses, one \"ip broadcast\" pair per line, for systems that hide them")
+	var offers []place
+	flag.Func("share", "offer a folder as \"Name=/path\", in place of the usual ones (repeatable)", func(v string) error {
+		label, p, ok := strings.Cut(v, "=")
+		if !ok || label == "" || !filepath.IsAbs(p) {
+			return errors.New("write it as Name=/full/path")
+		}
+		offers = append(offers, place{label, p, true})
+		return nil
+	})
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: driftdrop [options] [folder]\n\nShares a folder (default: Driftdrop in your home folder) with nearby devices.\n\nOptions:\n")
 		flag.PrintDefaults()
@@ -54,29 +69,48 @@ func run() error {
 		return errors.New("--read-only and --allow-delete cannot be used together")
 	}
 
+	data := *dataDir
+	if data == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return fmt.Errorf("%w; choose a place with --data-dir", err)
+		}
+		data = filepath.Join(dir, "driftdrop")
+	}
 	folder := flag.Arg(0)
+	// Naming one folder shares only that, and leaves the remembered list alone.
+	only := folder != "" && len(offers) == 0
+	sharesFile := filepath.Join(data, "shares.json")
+	if only {
+		sharesFile = ""
+	} else if len(offers) == 0 {
+		offers = personalFolders()
+	}
 	if folder == "" {
 		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
+		if err != nil || *dataDir != "" {
+			home = data
 		}
 		folder = filepath.Join(home, "Driftdrop")
-		if err := os.MkdirAll(folder, 0o755); err != nil {
-			return err
-		}
 	}
 	folder, err := filepath.Abs(folder)
 	if err != nil {
 		return err
+	}
+	if !only {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return err
+		}
 	}
 
 	pw := *password
 	if pw == "" {
 		pw = os.Getenv("DRIFTDROP_PASSWORD")
 	}
-	if pw == "" {
+	if pw == "" && *newPassword {
 		pw = randomPassword()
-	} else if len(pw) < 8 {
+	}
+	if pw != "" && len(pw) < 8 {
 		return errors.New("the password needs at least 8 characters")
 	}
 	if *name == "" {
@@ -90,19 +124,33 @@ func run() error {
 	}
 	srv, err := newServer(config{
 		Folder: folder, Password: pw, Name: *name, Port: ln.Addr().(*net.TCPAddr).Port,
-		ReadOnly: *readOnly, AllowDelete: *allowDelete,
+		ReadOnly: *readOnly, AllowDelete: *allowDelete, SharesFile: sharesFile, DevicesFile: filepath.Join(data, "devices.json"),
+		HostKey: os.Getenv("DRIFTDROP_HOST_KEY"), AddressFile: *addressFile, NoAsk: *noAsk,
 	})
 	if err != nil {
 		return err
 	}
 	defer srv.Close()
+	if !only {
+		for _, o := range offers {
+			if err := srv.shares.offer(o.Name, o.Path, srv.taken); err != nil {
+				return err
+			}
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	hs := newHTTPServer(srv.handler(false))
+	plain, secure := split(ln)
+	hs, ps := newHTTPServer(srv.handler(fromNetwork)), newHTTPServer(srv.handler(fromPeer))
+	ps.TLSConfig = srv.peers.serverTLS()
+	ps.ErrorLog = log.New(io.Discard, "", 0) // strangers' failed handshakes
 	failed := make(chan error, 1)
-	go func() { failed <- hs.Serve(ln) }()
+	go func() { failed <- hs.Serve(plain) }()
+	go ps.ServeTLS(secure, "", "")
+	defer ps.Close()
+	srv.peers.start()
 
 	printWelcome(srv)
 	if *internet {
@@ -113,7 +161,7 @@ func run() error {
 				st := srv.tunnel.status()
 				switch st.State {
 				case "on":
-					fmt.Printf("\n  Internet link: %s\n  Password:      %s\n", st.URL, pw)
+					fmt.Printf("\n  Internet link: %s\n  Password:      %s\n", st.URL, srv.cfg.Password)
 					return
 				case "error", "off":
 					fmt.Printf("\n  Internet link failed: %s\n", st.Error)
@@ -157,21 +205,26 @@ func listen(port int) (net.Listener, error) {
 }
 
 func printWelcome(s *server) {
-	fmt.Printf("\n  Driftdrop is sharing %s\n\n", s.cfg.Folder)
-	addrs := localAddresses()
+	fmt.Printf("\n  Driftdrop is sharing %s\n", s.cfg.Folder)
+	for _, it := range s.shares.list() {
+		fmt.Printf("  and %s\n", it.Path)
+	}
+	fmt.Println()
+	addrs := s.addresses()
 	if len(addrs) == 0 {
 		fmt.Println("  This computer is not on a network yet. Join a Wi-Fi network or turn on a")
 		fmt.Println("  hotspot, then look at the page below for the address.")
 	} else {
-		u := s.deviceURL(addrs[0])
+		u := s.deviceURL(addrs[0].IP)
 		fmt.Println("  Scan this from a device on the same Wi-Fi or hotspot:")
 		fmt.Println()
 		fmt.Print(qrText(u + "/#p=" + urlFragment(s.cfg.Password)))
 		fmt.Printf("\n  Or open:   %s\n", u)
 		for _, a := range addrs[1:] {
-			fmt.Printf("             %s\n", s.deviceURL(a))
+			fmt.Printf("             %s\n", s.deviceURL(a.IP))
 		}
 	}
+	fmt.Println("  Devices can open files once you allow them on your page.")
 	fmt.Printf("  Password:  %s\n\n", s.cfg.Password)
 	fmt.Printf("  Your own page (keep this link private):\n  %s\n\n  Press Ctrl+C to stop sharing.\n", s.hostURL())
 }
