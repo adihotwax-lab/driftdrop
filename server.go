@@ -58,7 +58,7 @@ func newServer(cfg config) (*server, error) {
 		root.Close()
 		return nil, err
 	}
-	d.nodeID = s.peers.id
+	d.NodeID, d.Port = s.peers.id, cfg.Port
 	d.HostKey = cmp.Or(cfg.HostKey, d.HostKey)
 	d.Password = cmp.Or(cfg.Password, d.Password, randomPassword())
 	cfg.Password = d.Password

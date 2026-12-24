@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Driftdrop</string>
+<key>CFBundleIdentifier</key><string>io.github.adihotwax-lab.driftdrop</string>
+<key>CFBundleExecutable</key><string>Driftdrop</string>
+<key>CFBundleIconFile</key><string>icon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>VERSION</string>
+<key>CFBundleVersion</key><string>VERSION</string>
+<key>LSUIElement</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Driftdrop shares files with devices on this network.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Driftdrop offers this folder to devices you allow.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Driftdrop offers this folder to devices you allow.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Driftdrop offers this folder to devices you allow.</string>
+</dict></plist>

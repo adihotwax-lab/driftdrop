@@ -88,6 +88,8 @@ type job struct {
 type savedState struct {
 	Key       []byte                       `json:"key"`                 // this install's lasting identity
 	Addresses []string                     `json:"addresses,omitempty"` // installs added by hand
+	Port      int                          `json:"port"`
+	NodeID    string                       `json:"id"`
 	Password  string                       `json:"password"`
 	HostKey   string                       `json:"hostKey"`
 	Devices   map[string]*device           `json:"devices"`
@@ -102,7 +104,6 @@ type devices struct {
 	waiting   map[string]*job
 	pieces    chan struct{}
 	listeners map[chan event]bool
-	nodeID    string
 }
 
 func loadDevices(file string) *devices {
@@ -336,7 +337,7 @@ func (d *devices) codeFor(dev *device) string {
 	if !dev.Peer || dev.Via != "" {
 		return ""
 	}
-	return matchCode(d.nodeID, dev.ID)
+	return matchCode(d.NodeID, dev.ID)
 }
 
 type deviceView struct {
