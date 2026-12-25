@@ -15,7 +15,7 @@ addEventListener("load", async () => {
     if (i === 4) { await tell({ grow: 1 }); await wait(6000); }
     const one = await new Promise((done) => {
       const x = new XMLHttpRequest(); let n = 0; const t = performance.now();
-      x.open("GET", "/api/file?device=computer&path=big.bin"); x.responseType = "blob";
+      x.open("GET", "/api/file?device=computer&path=big.bin&piece=1"); x.responseType = "blob";
       x.onprogress = (e) => (n = e.loaded); x.onloadend = () => done(n * 8 / 1e3 / (performance.now() - t));
       setTimeout(() => x.abort(), 12000); x.send();
     });
