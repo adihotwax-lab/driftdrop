@@ -16,8 +16,7 @@ jobs:
           sed "s/LOGHOST/$IP/" perf/auto.js >> ../new/web/fast.js
           sed -i '' "s/default-src 'self';/default-src 'self'; connect-src *;/" ../new/server.go
           (cd ../new && go build -o "$GITHUB_WORKSPACE/dd" .)
-          (brew tap facebook/fb && brew install --quiet idb-companion && pipx install fb-idb) > idb.log 2>&1 || (echo RESULT no idb; tail -5 idb.log)
-          export PATH="$HOME/.local/bin:$PATH"
+          brew install --quiet xcodegen
           sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'] == 'iPhone 17'))")
           xcrun simctl boot "$sim" && xcrun simctl bootstatus "$sim" -b
           python3 perf/safari.py "$sim" "$IP"
