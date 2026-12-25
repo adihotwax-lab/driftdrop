@@ -20,7 +20,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-
 type packet struct {
 	at   time.Time
 	data []byte
@@ -196,7 +195,7 @@ func main() {
 			for i := range v.conns {
 				wg.Go(func() {
 					cl := http.Client{Jar: jar, Transport: &http.Transport{}}
-					req, _ := http.NewRequestWithContext(ctx, "GET", base+"/api/file?device=computer&path=share/big.bin", nil)
+					req, _ := http.NewRequestWithContext(ctx, "GET", base+"/api/file?device=computer&path=big.bin", nil)
 					req.Header.Set("Range", fmt.Sprintf("bytes=%d-", i*(200<<20)))
 					res, err := cl.Do(req)
 					if err != nil {
