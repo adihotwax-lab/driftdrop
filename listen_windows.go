@@ -19,15 +19,26 @@ import (
 const (
 	tcpCongestionAlgorithm = 12
 	congestionBBR2         = 6
+	userMTU                = 76 // the same number for IPv4 and IPv6
 )
 
 // listenOn also listens on the loopback addresses separately, with the normal
-// algorithm: BBR2 is known to stall there on some versions of Windows 11.
+// algorithm, because this computer's own page gains nothing from another one.
 func listenOn(addr string) (net.Listener, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) {
 			// Older versions refuse this and keep their normal algorithm.
-			windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_TCP, tcpCongestionAlgorithm, congestionBBR2)
+			h := windows.Handle(fd)
+			if windows.SetsockoptInt(h, windows.IPPROTO_TCP, tcpCongestionAlgorithm, congestionBBR2) != nil {
+				return
+			}
+			// BBR2 stalls on the 64 KB packets that Windows uses when a computer
+			// opens its own network address, so keep to the size of real ones.
+			v4 := windows.SetsockoptInt(h, windows.IPPROTO_IP, userMTU, 1500)
+			v6 := windows.SetsockoptInt(h, windows.IPPROTO_IPV6, userMTU, 1500)
+			if v4 != nil || v6 != nil {
+				windows.SetsockoptInt(h, windows.IPPROTO_TCP, tcpCongestionAlgorithm, 0)
+			}
 		})
 	}}
 	main, err := lc.Listen(context.Background(), "tcp", addr)
