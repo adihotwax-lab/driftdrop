@@ -178,7 +178,7 @@ function getRange(job, from, length) {
     const watch = setInterval(() => { if (Date.now() - heard > FAST.stall) x.abort(); }, 2000);
     const end = (settle, value) => { clearInterval(watch); job.live.delete(x); settle(value); };
     job.live.set(x, 0);
-    x.open("GET", job.url);
+    x.open("GET", `${job.url}&piece=1`);
     x.responseType = "blob";
     x.setRequestHeader("Range", `bytes=${from}-${from + length - 1}`);
     x.onprogress = (e) => { heard = Date.now(); if (x.status === 206) job.live.set(x, e.loaded); };
