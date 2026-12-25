@@ -38,7 +38,7 @@ func (l ln) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.v.cc >= 0 {
+	if false {
 		rc, _ := c.(*net.TCPConn).SyscallConn()
 		rc.Control(func(fd uintptr) {
 			if err := windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_TCP, 12, l.v.cc); err != nil {
@@ -196,10 +196,20 @@ func main() {
 		fmt.Sscan(a, &n)
 		vs = append(vs, variant{"1 connection, algorithm " + a, 1, n})
 	}
-	for _, sc := range []scene{{60, 6, 0, false}, {60, 6, .01, false}, {60, 30, .001, false}, {60, 30, .01, false}, {60, 30, .01, true}} {
+	for _, sc := range []scene{{60, 30, .001, false}, {60, 30, .01, false}} {
 		for _, v := range vs {
 			stop, drops := link(sc)
-			l, err := net.Listen("tcp4", "127.0.0.1:8200")
+			lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+				if v.cc < 0 {
+					return nil
+				}
+				return c.Control(func(fd uintptr) {
+					if err := windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_TCP, 12, v.cc); err != nil {
+						fmt.Println("RESULT listen setsockopt", err)
+					}
+				})
+			}}
+			l, err := lc.Listen(context.Background(), "tcp4", "127.0.0.1:8200")
 			if err != nil {
 				panic(err)
 			}
