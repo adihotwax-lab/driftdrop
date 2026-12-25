@@ -11,4 +11,11 @@ jobs:
         run: |
           curl -sSfL -o wd.zip https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
           7z x wd.zip > /dev/null
-          go build -o p.exe ./perf && ./p.exe "$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")"
+          grep -rhA12 -i "TCP_CONGESTION_ALGORITHM" "/c/Program Files (x86)/Windows Kits/10/Include/"*/shared/ws2ipdef.h | sed 's/^/RESULT hdr /' | head -30 || true
+          netsh int tcp show supplemental | sed 's/^/RESULT /' || true
+          go build -o p.exe ./perf
+          D="$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")"
+          ./p.exe "$D"
+          for t in internet internetcustom datacenter datacentercustom; do netsh int tcp set supplemental template=$t congestionprovider=bbr2 || echo RESULT bbr2 refused $t; done
+          echo RESULT ---- system-wide BBR2
+          ./p.exe "$D"
