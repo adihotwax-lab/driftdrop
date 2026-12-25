@@ -256,3 +256,39 @@ func TestAddressesFromAFile(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Behind a router or a port mapping, the address an install is seen to call from
+// may not lead back to it.
+func TestWorkingAddressIsKept(t *testing.T) {
+	askFirst(t)
+	laptopS, laptop := install(t, "Laptop")
+	_, pixel := install(t, "Pixel")
+	laptop.want(204, "POST", "/api/peers", `{"address":"`+pixel.base+`"}`)
+	p := laptopS.peers
+	var n *peer
+	eventually(t, "they meet", func() bool {
+		id, _, _ := laptop.device("Pixel")
+		n, _ = p.find(id)
+		return n != nil
+	})
+	good := strings.TrimPrefix(pixel.base, "http://")
+	at := func() string { p.mu.Lock(); defer p.mu.Unlock(); return n.addr }
+
+	p.mu.Lock()
+	n.seen = time.Now().Add(-peerRest - time.Second) // not checked for a while
+	p.mu.Unlock()
+	p.meet(n.id, "127.0.0.1:1")
+	if at() != good {
+		t.Fatal("a working address was replaced by", at())
+	}
+
+	// It is found again after it moves.
+	p.mu.Lock()
+	n.addr = "127.0.0.1:1"
+	p.mu.Unlock()
+	eventually(t, "it is reached where it moved to", func() bool {
+		p.refresh(n, computerID)
+		p.meet(n.id, good)
+		return at() == good
+	})
+}

@@ -63,6 +63,7 @@ type peer struct {
 	id     string
 	name   string
 	addr   string
+	failed bool // the last try at addr got no answer
 	met    bool // answered at least once, with the key that belongs to id
 	seen   time.Time
 	tried  time.Time
@@ -220,8 +221,10 @@ func (p *peers) meet(id, addr string) {
 		}
 		n = &peer{id: id, addr: addr, client: p.client(id, nil), views: map[string]*peerView{}}
 		p.all[id] = n
-	} else if n.addr != addr && time.Since(n.seen) > peerRest {
-		n.addr, n.tried = addr, time.Time{} // it may have moved
+	} else if n.addr != addr && (n.failed || !n.met) {
+		// It may have moved. An address that works stays, because the new one can
+		// be of use only to the other side, for example behind a router.
+		n.addr, n.failed, n.tried = addr, false, time.Time{}
 	}
 	due := !n.met && time.Since(n.tried) > peerActive
 	p.mu.Unlock()
@@ -250,6 +253,9 @@ func (p *peers) refresh(n *peer, from string) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		v.busy = false
+		if n.addr == addr {
+			n.failed = err != nil
+		}
 		if err != nil {
 			return
 		}
@@ -281,7 +287,7 @@ func (p *peers) add(ctx context.Context, address string) error {
 	}
 	p.mu.Lock()
 	if n := p.all[id]; n != nil {
-		n.addr = address
+		n.addr, n.failed = address, false
 	}
 	p.mu.Unlock()
 	p.meet(id, address)
