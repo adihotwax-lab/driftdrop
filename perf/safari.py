@@ -33,6 +33,7 @@ shot("end")
 r = subprocess.run(f"cd perf/ui && xcodegen --quiet && xcodebuild test -project Tap.xcodeproj -scheme Tap -destination 'id={sim}' 2>&1 | grep -E 'RESULT|error|Failing|passed|failed' | head -40", shell=True, capture_output=True, text=True)
 for l in r.stdout.splitlines(): print("RESULT ui", l)
 shot("saved")
+subprocess.run("cp /tmp/prompt.png shots/prompt.png", shell=True)
 def sha(p):
     with open(p, "rb") as f: return hashlib.file_digest(f, "sha256").hexdigest()
 want = sha("share/big.bin")

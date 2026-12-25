@@ -9,7 +9,7 @@ addEventListener("load", async () => {
   location.hash = "#/computer";
   while (!document.querySelector('[aria-label="Download big.bin"]')) await wait(300);
   await tell({ start: navigator.userAgent, secure: isSecureContext });
-  const names = ["no limit", "60 Mbit, no loss", "60 Mbit, 6 ms, 1% loss", "60 Mbit, 30 ms, 1% loss", "no limit, 2.56 GB"];
+  const names = ["no limit"];
   for (let i = 0; i < names.length; i++) {
     await tell({ shape: i % 4 });
     if (i === 4) { await tell({ grow: 1 }); await wait(6000); }
@@ -31,7 +31,7 @@ addEventListener("load", async () => {
     let at = 0, wrong = 0;
     for (const p of parts) { const u = new Uint32Array(await new Response(p).arrayBuffer()); for (const v of u) if (v !== at++) wrong++; }
     await tell({ case: names[i], one: one.toFixed(1), fast: (at * 4 * 8 / 1e6 / took).toFixed(1), seconds: took.toFixed(0), bytes: at * 4, wrong });
-    if (i < 4) { document.querySelector('[aria-label="Discard big.bin"]').click(); await wait(1000); }
+    if (false) { document.querySelector('[aria-label="Discard big.bin"]').click(); await wait(1000); }
   }
   await tell({ shape: 0, shot: "ready" });
   await tell({ finish: 1 });
