@@ -28,10 +28,7 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
         return s == .authorized || s == .limited
     }
 
-    override private init() {
-        super.init()
-        PHPhotoLibrary.shared().register(self)
-    }
+    private var watching = false
 
     func photoLibraryDidChange(_ change: PHChange) {
         lock.lock()
@@ -62,6 +59,10 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
 
     private func byMonth() -> [String: [PHAsset]] {
         if let months { return months }
+        if !watching { // not sooner, because iOS asks for access when this is called without it
+            watching = true
+            PHPhotoLibrary.shared().register(self)
+        }
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         let month = DateFormatter()

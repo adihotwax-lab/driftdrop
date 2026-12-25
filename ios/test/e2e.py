@@ -2,7 +2,7 @@
 
 Usage: python3 e2e.py Driftdrop.app path/to/driftdrop screenshots-folder simulator-id photo.heic
 """
-import json, os, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import json, os, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 APP, DESKTOP, SHOTS, SIM, HEIC = sys.argv[1:6]
 BUNDLE = "io.github.adihotwaxlab.driftdrop"
@@ -79,6 +79,12 @@ shot("1-setup")
 simctl("terminate", SIM, BUNDLE)
 simctl("addmedia", SIM, HEIC)
 simctl("privacy", SIM, "grant", "photos", BUNDLE)
+# The entry this makes says version 1. Photos ignores that since iOS 26 and asks again; a tap on Allow saves version 2.
+tcc = sqlite3.connect(os.path.expanduser(f"~/Library/Developer/CoreSimulator/Devices/{SIM}/data/Library/TCC/TCC.db"), timeout=30)
+with tcc:
+    changed = tcc.execute("UPDATE access SET auth_reason = 2, auth_version = 2 WHERE service = 'kTCCServicePhotos' AND client = ?", (BUNDLE,)).rowcount
+tcc.close()
+check(changed == 1, "the photo permission is set")
 env = {**os.environ, "SIMCTL_CHILD_DRIFTDROP_SKIP_SETUP": "1"}
 simctl("launch", SIM, BUNDLE, env=env)
 
