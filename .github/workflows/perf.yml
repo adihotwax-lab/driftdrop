@@ -10,5 +10,5 @@ jobs:
       - shell: bash
         run: |
           curl -sSfL -o wd.zip https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
-          unzip -q wd.zip
+          7z x wd.zip > /dev/null
           go build -o p.exe ./perf && ./p.exe "$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")"
