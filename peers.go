@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,7 @@ type peer struct {
 	id     string
 	name   string
 	addr   string
+	failed bool // the last try at addr got no answer
 	met    bool // answered at least once, with the key that belongs to id
 	seen   time.Time
 	tried  time.Time
@@ -219,8 +221,10 @@ func (p *peers) meet(id, addr string) {
 		}
 		n = &peer{id: id, addr: addr, client: p.client(id, nil), views: map[string]*peerView{}}
 		p.all[id] = n
-	} else if n.addr != addr && time.Since(n.seen) > peerRest {
-		n.addr, n.tried = addr, time.Time{} // it may have moved
+	} else if n.addr != addr && (n.failed || !n.met) {
+		// It may have moved. An address that works stays, because the new one can
+		// be of use only to the other side, for example behind a router.
+		n.addr, n.failed, n.tried = addr, false, time.Time{}
 	}
 	due := !n.met && time.Since(n.tried) > peerActive
 	p.mu.Unlock()
@@ -249,6 +253,9 @@ func (p *peers) refresh(n *peer, from string) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		v.busy = false
+		if n.addr == addr {
+			n.failed = err != nil
+		}
 		if err != nil {
 			return
 		}
@@ -280,7 +287,7 @@ func (p *peers) add(ctx context.Context, address string) error {
 	}
 	p.mu.Lock()
 	if n := p.all[id]; n != nil {
-		n.addr = address
+		n.addr, n.failed = address, false
 	}
 	p.mu.Unlock()
 	p.meet(id, address)
@@ -588,6 +595,30 @@ func (p *peers) retrySaved(ctx context.Context) {
 	}
 }
 
+// canBroadcast is false on iOS, where Apple has to approve each app that does.
+var canBroadcast = runtime.GOOS != "ios"
+
+// announceTo lists where to announce this device. Without broadcasts, that is
+// each address near our own. It covers a usual home network or hotspot; on a
+// larger one, the other device's broadcast can't help either, so the owner may
+// have to type an address.
+func announceTo(own string, broadcast net.IP) []net.IP {
+	if canBroadcast {
+		return []net.IP{broadcast}
+	}
+	ip := net.ParseIP(own).To4()
+	if ip == nil {
+		return nil
+	}
+	var out []net.IP
+	for last := 1; last < 255; last++ {
+		if byte(last) != ip[3] {
+			out = append(out, net.IPv4(ip[0], ip[1], ip[2], byte(last)))
+		}
+	}
+	return out
+}
+
 func (p *peers) announce(ctx context.Context) {
 	lc := net.ListenConfig{Control: socketControl}
 	b, _ := json.Marshal(announcement{App: "driftdrop", ID: p.id, Port: p.s.cfg.Port})
@@ -599,7 +630,9 @@ func (p *peers) announce(ctx context.Context) {
 		// Sending from the address itself makes the broadcast leave through the
 		// right adapter, even when the default route is mobile data or a VPN.
 		if c, err := lc.ListenPacket(ctx, "udp4", net.JoinHostPort(a.IP, "0")); err == nil {
-			c.WriteTo(b, &net.UDPAddr{IP: ip, Port: discoveryPort})
+			for _, to := range announceTo(a.IP, ip) {
+				c.WriteTo(b, &net.UDPAddr{IP: to, Port: discoveryPort})
+			}
 			c.Close()
 		}
 	}

@@ -53,7 +53,7 @@ type savedShares struct {
 // to stop sharing it then holds.
 func (s *sharedItems) offer(label, p string, taken func(string) bool) error {
 	p = filepath.Clean(p)
-	info, err := os.Stat(p)
+	info, err := statShare(p)
 	if err != nil || !info.IsDir() {
 		return nil // not on this device
 	}
@@ -183,9 +183,28 @@ func tooBroad(p string) bool {
 	}
 }
 
+// tree is what a share contains: a folder on disk (os.Root), or something the
+// system offers in another way, such as the photo library of an iPhone.
+type tree interface {
+	FS() fs.FS
+	Stat(name string) (fs.FileInfo, error)
+	Open(name string) (*os.File, error)
+	Close() error
+}
+
+// mounts holds the trees that are not on disk, by the path that stands for them.
+var mounts = map[string]tree{}
+
+func statShare(p string) (fs.FileInfo, error) {
+	if m, ok := mounts[p]; ok {
+		return m.Stat(".")
+	}
+	return os.Stat(p)
+}
+
 // spot is a checked place in what this computer shares.
 type spot struct {
-	root   *os.Root
+	root   tree
 	rel    string
 	shared bool // shared in place, so it can't be changed
 	opened bool
@@ -218,6 +237,9 @@ func (s *server) resolve(p string) (spot, error) {
 	}
 	if rest == "" {
 		rest = "."
+	}
+	if m, ok := mounts[it.Path]; ok {
+		return spot{m, rest, true, false}, nil
 	}
 	root, err := os.OpenRoot(it.Path)
 	return spot{root, rest, true, true}, err
@@ -319,6 +341,14 @@ func places() []place {
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
 			out = append(out, place{name, p, true})
 		}
+	}
+	if runtime.GOOS == "android" { // its home folder holds only the app's own settings
+		add("Phone storage", "/storage/emulated/0")
+		cards, _ := filepath.Glob("/storage/*-*")
+		for _, c := range cards {
+			add("Memory card "+filepath.Base(c), c)
+		}
+		return out
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		common := []string{"Desktop", "Documents", "Downloads", "Pictures", "Videos", "Movies", "Music"}

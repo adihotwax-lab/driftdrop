@@ -23,6 +23,11 @@ const (
 	maxThumbPixels = 60_000_000 // larger pictures would need too much memory
 )
 
+// thumber is a tree that makes its own previews.
+type thumber interface {
+	Thumb(name string) ([]byte, error)
+}
+
 func hasThumb(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
@@ -45,7 +50,8 @@ func (s *server) getThumb(w http.ResponseWriter, r *http.Request) {
 		fileError(w, err)
 		return
 	}
-	if !isFile(info.Mode()) || !hasThumb(at.rel) {
+	own, previews := at.root.(thumber)
+	if !isFile(info.Mode()) || !previews && !hasThumb(at.rel) {
 		fail(w, http.StatusNotFound, "there is no preview for that file")
 		return
 	}
@@ -53,6 +59,15 @@ func (s *server) getThumb(w http.ResponseWriter, r *http.Request) {
 	case s.thumbing <- struct{}{}:
 		defer func() { <-s.thumbing }()
 	case <-r.Context().Done():
+		return
+	}
+	if previews {
+		b, err := own.Thumb(at.rel)
+		if err != nil {
+			fail(w, http.StatusNotFound, "there is no preview for that file")
+			return
+		}
+		sendThumb(w, b)
 		return
 	}
 	f, err := at.root.Open(at.rel)

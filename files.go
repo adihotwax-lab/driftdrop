@@ -146,10 +146,11 @@ func (s *server) listFiles(w http.ResponseWriter, r *http.Request) {
 		fileError(w, err)
 		return
 	}
+	_, previews := at.root.(thumber)
 	describe := func(name string, info fs.FileInfo) entry {
 		e := entry{Name: name, Dir: info.IsDir(), Modified: info.ModTime().UTC()}
 		if !e.Dir {
-			e.Size, e.View, e.Thumb = info.Size(), viewKind(name), hasThumb(name)
+			e.Size, e.View, e.Thumb = info.Size(), viewKind(name), previews || hasThumb(name)
 		}
 		return e
 	}
@@ -171,7 +172,7 @@ func (s *server) listFiles(w http.ResponseWriter, r *http.Request) {
 	if top {
 		s.devices.note(computerID, viewerOf(r).id, "browse", "")
 		for _, it := range s.shares.list() {
-			info, err := os.Stat(it.Path)
+			info, err := statShare(it.Path)
 			if err == nil && info.IsDir() == it.Dir {
 				e := describe(it.Name, info)
 				e.Shared = true
@@ -292,7 +293,7 @@ func (s *server) getZip(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				break
 			}
-			if _, gone := os.Stat(it.Path); gone != nil {
+			if _, gone := statShare(it.Path); gone != nil {
 				continue // an unplugged drive should not spoil the rest
 			}
 			var sub spot

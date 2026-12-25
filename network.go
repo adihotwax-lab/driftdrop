@@ -12,7 +12,7 @@ import (
 )
 
 // Interfaces that other devices in the room cannot reach.
-var virtualInterfaces = []string{"docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "vethernet", "utun", "tun", "tap", "wg", "zt", "tailscale"}
+var virtualInterfaces = []string{"docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "vethernet", "utun", "tun", "tap", "wg", "zt", "tailscale", "pdp_ip", "ipsec", "awdl", "llw"}
 
 type address struct {
 	IP        string
