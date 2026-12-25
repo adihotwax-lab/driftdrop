@@ -1,5 +1,5 @@
 name: perf-ios
-on: { push: { branches: [perf-experiment] } }
+on: { push: { branches: [perf-experiment], paths: ["perf/safari.py", ".github/workflows/perf-ios.yml"] } }
 permissions: { contents: write }
 jobs:
   safari:
@@ -11,11 +11,16 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version: stable, cache: false }
       - run: |
-          git worktree add ../new origin/claude/faster-downloads && (cd ../new && go build -o "$GITHUB_WORKSPACE/dd" .)
-          sudo safaridriver --enable
+          IP=$(ipconfig getifaddr en0)
+          git worktree add ../new origin/claude/faster-downloads
+          sed "s/LOGHOST/$IP/" perf/auto.js >> ../new/web/fast.js
+          sed -i '' "s/default-src 'self';/default-src 'self'; connect-src *;/" ../new/server.go
+          (cd ../new && go build -o "$GITHUB_WORKSPACE/dd" .)
+          (brew tap facebook/fb && brew install --quiet idb-companion && pipx install fb-idb) > idb.log 2>&1 || (echo RESULT no idb; tail -5 idb.log)
+          export PATH="$HOME/.local/bin:$PATH"
           sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'] == 'iPhone 17'))")
           xcrun simctl boot "$sim" && xcrun simctl bootstatus "$sim" -b
-          python3 perf/safari.py "$sim"
+          python3 perf/safari.py "$sim" "$IP"
       - if: always()
         run: |
           git checkout -q --orphan perf-shots && git rm -rfq --cached . && git add -f shots && git -c user.name=ci -c user.email=ci@example.invalid commit -qm shots && git push -qf origin perf-shots
