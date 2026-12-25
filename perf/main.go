@@ -6,48 +6,20 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"math/rand"
-	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
+	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-const port = 8200
-
-type variant struct {
-	name  string
-	conns int
-	cc    int // TCP_CONGESTION_ALGORITHM, -1 leaves it
-}
-type plain struct{ net.Conn }
-type ln struct {
-	net.Listener
-	v variant
-}
-
-func (l ln) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	if false {
-		rc, _ := c.(*net.TCPConn).SyscallConn()
-		rc.Control(func(fd uintptr) {
-			if err := windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_TCP, 12, l.v.cc); err != nil {
-				fmt.Println("RESULT setsockopt", l.v.cc, err)
-			}
-		})
-	}
-	return plain{c}, nil
-}
 
 type packet struct {
 	at   time.Time
@@ -177,63 +149,61 @@ func split(p []byte) [][]byte {
 	return out
 }
 
+// Usage: p.exe WinDivert.dll IP old.exe new.exe. Runs each program and downloads from it.
 func main() {
-	f, _ := os.Create("big.bin")
+	ip := os.Args[2]
+	os.MkdirAll("share", 0o755)
+	f, _ := os.Create("share/big.bin")
 	f.Write(make([]byte, 1<<30))
 	f.Close()
-	// Which congestion settings does a normal socket accept?
-	s, _ := windows.Socket(windows.AF_INET, windows.SOCK_STREAM, windows.IPPROTO_TCP)
-	def, err := windows.GetsockoptInt(s, windows.IPPROTO_TCP, 12)
-	fmt.Println("RESULT default algorithm", def, err)
-	for i := 0; i < 10; i++ {
-		err := windows.SetsockoptInt(s, windows.IPPROTO_TCP, 12, i)
-		got, _ := windows.GetsockoptInt(s, windows.IPPROTO_TCP, 12)
-		fmt.Println("RESULT set", i, "->", got, err)
+	os.MkdirAll("data", 0o755)
+	type run struct {
+		name, exe, host string
+		conns           int
 	}
-	vs := []variant{{"now, 1 connection", 1, -1}, {"4 connections", 4, -1}}
-	for _, a := range os.Args[2:] {
-		var n int
-		fmt.Sscan(a, &n)
-		vs = append(vs, variant{"1 connection, algorithm " + a, 1, n})
-	}
-	for _, sc := range []scene{{60, 30, .001, false}, {60, 30, .01, false}} {
-		for _, v := range vs {
-			stop, drops := link(sc)
-			lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
-				if v.cc < 0 {
-					return nil
-				}
-				return c.Control(func(fd uintptr) {
-					if err := windows.SetsockoptInt(windows.Handle(fd), windows.IPPROTO_TCP, 12, v.cc); err != nil {
-						fmt.Println("RESULT listen setsockopt", err)
-					}
-				})
-			}}
-			l, err := lc.Listen(context.Background(), "tcp4", "127.0.0.1:8200")
-			if err != nil {
+	runs := []run{{"old, 1 connection (before)", os.Args[3], ip, 1}, {"new, 1 connection (locked)", os.Args[4], ip, 1}, {"old, 4 connections", os.Args[3], ip, 4}, {"new, 4 connections (after)", os.Args[4], ip, 4}}
+	for _, sc := range []scene{{0, 0, 0, false}, {60, 6, 0, false}, {60, 6, .01, false}, {60, 30, .001, false}, {60, 30, .01, false}, {60, 30, .03, false}, {60, 6, 0, true}, {60, 30, .01, true}, {300, 10, .001, false}} {
+		rs := runs
+		if sc.rate == 0 {
+			rs = append(rs, run{"new, 1 connection, localhost", os.Args[4], "127.0.0.1", 1})
+		}
+		for _, v := range rs {
+			cmd := exec.Command(v.exe, "--no-open", "--no-ask", "--port", "8200", "--password", "test-pass-1", "--data-dir", "data", "share")
+			if err := cmd.Start(); err != nil {
 				panic(err)
 			}
-			hs := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				f, _ := os.Open("big.bin")
-				defer f.Close()
-				w.Header().Set("Content-Length", fmt.Sprint(1<<30))
-				io.CopyBuffer(struct{ io.Writer }{w}, struct{ io.Reader }{f}, make([]byte, 32<<10))
-			})}
-			go hs.Serve(ln{l, v})
-			d := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
-				return c.Control(func(fd uintptr) { windows.SetsockoptInt(windows.Handle(fd), windows.SOL_SOCKET, windows.SO_RCVBUF, 4<<20) })
-			}}
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			base := "http://" + v.host + ":8200"
+			jar, _ := cookiejar.New(nil)
+			for i := 0; ; i++ {
+				res, err := (&http.Client{Jar: jar}).Post(base+"/api/login", "application/json", strings.NewReader(`{"password":"test-pass-1","name":"t"}`))
+				if err == nil {
+					res.Body.Close()
+					break
+				}
+				if i > 50 {
+					panic(err)
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			stop, drops := func() {}, new(atomic.Int64)
+			if sc.rate > 0 {
+				stop, drops = link(sc)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			t := time.Now()
 			var total atomic.Int64
 			var wg sync.WaitGroup
-			for range v.conns {
+			for i := range v.conns {
 				wg.Go(func() {
-					cl := http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
-					req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:8200/", nil)
+					cl := http.Client{Jar: jar, Transport: &http.Transport{}}
+					req, _ := http.NewRequestWithContext(ctx, "GET", base+"/api/file?device=computer&path=share/big.bin", nil)
+					req.Header.Set("Range", fmt.Sprintf("bytes=%d-", i*(200<<20)))
 					res, err := cl.Do(req)
 					if err != nil {
 						return
+					}
+					if res.StatusCode != 206 {
+						fmt.Println("RESULT status", res.Status)
 					}
 					b := make([]byte, 256<<10)
 					for {
@@ -246,9 +216,10 @@ func main() {
 				})
 			}
 			wg.Wait()
-			fmt.Printf("RESULT %2.0fMbit rtt%2d loss%4.1f%% stalls=%-5v %-28s %6.1f Mbit/s (dropped %d)\n", sc.rate, sc.rtt, sc.loss*100, sc.stalls, v.name, float64(total.Load())*8/1e6/time.Since(t).Seconds(), drops.Load())
+			fmt.Printf("RESULT %3.0fMbit rtt%2d loss%4.1f%% stalls=%-5v %-28s %6.1f Mbit/s (dropped %d)\n", sc.rate, sc.rtt, sc.loss*100, sc.stalls, v.name, float64(total.Load())*8/1e6/time.Since(t).Seconds(), drops.Load())
 			cancel()
-			hs.Close()
+			cmd.Process.Kill()
+			cmd.Wait()
 			time.Sleep(300 * time.Millisecond)
 			stop()
 		}

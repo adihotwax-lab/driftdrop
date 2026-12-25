@@ -5,14 +5,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v7
         with: { go-version: stable, cache: false }
       - shell: bash
         run: |
           curl -sSfL -o wd.zip https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
           7z x wd.zip > /dev/null
-          grep -rhA12 -i "TCP_CONGESTION_ALGORITHM" "/c/Program Files (x86)/Windows Kits/10/Include/"*/shared/ws2ipdef.h | sed 's/^/RESULT hdr /' | head -30 || true
-          netsh int tcp show supplemental | sed 's/^/RESULT /' || true
           go build -o p.exe ./perf
-          D="$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")"
-          ./p.exe "$D" 1 2 3 4 5 6
+          git worktree add ../old origin/main && (cd ../old && go build -o "$GITHUB_WORKSPACE/old.exe" .)
+          git worktree add ../new origin/claude/faster-downloads && (cd ../new && go build -o "$GITHUB_WORKSPACE/new.exe" .)
+          IP=$(powershell -c "(Get-NetIPConfiguration | ? IPv4DefaultGateway).IPv4Address.IPAddress" | tr -d '\r' | head -1)
+          netsh advfirewall set allprofiles state off
+          ./p.exe "$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")" "$IP" ./old.exe ./new.exe
