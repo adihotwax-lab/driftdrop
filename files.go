@@ -256,7 +256,9 @@ func fileHeaders(w http.ResponseWriter, r *http.Request, name string) {
 	h := w.Header()
 	h.Set("Content-Type", kind)
 	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
-	h.Set("Cache-Control", "private, no-cache")
+	if r.URL.Query().Get("piece") != "1" { // the page keeps pieces itself
+		h.Set("Cache-Control", "private, no-cache")
+	}
 	if kind == "application/pdf" {
 		// The app's own policy would stop the browser's PDF viewer.
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")

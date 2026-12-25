@@ -274,7 +274,11 @@ function fileRow(f) {
   else name = el("span", { className: "name", textContent: f.name });
 
   if (!f.dir && !f.missing) {
-    actions.append(el("a", { className: "button quiet get", textContent: "Download", href: fileURL("file", path), ariaLabel: `Download ${f.name}` }));
+    const url = fileURL("file", path);
+    actions.append(el("a", {
+      className: "button quiet get", textContent: "Download", href: url, ariaLabel: `Download ${f.name}`,
+      onclick: (e) => { if (isFast(f)) { e.preventDefault(); fastDownload(f, url); } },
+    }));
   }
   if (f.shared && share.host) actions.append(stopButton(f.name));
   if (isMine() && !share.host && !folder) actions.append(removeButton(f));
@@ -583,6 +587,13 @@ function showViewing() {
   $("viewer-stage").replaceChildren(media);
   $("viewer-name").textContent = viewing.name;
   $("viewer-get").href = url;
+  const f = viewing;
+  $("viewer-get").onclick = (e) => {
+    if (!isFast(f)) return;
+    e.preventDefault();
+    fastDownload(f, url);
+    $("viewer").close();
+  };
   const all = viewables();
   const at = all.findIndex((f) => f.name === viewing.name);
   $("viewer-count").textContent = at < 0 ? "" : `${at + 1} of ${all.length}`;

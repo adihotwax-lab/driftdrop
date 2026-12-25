@@ -41,6 +41,12 @@ driftdrop ~/Pictures/Trip
 
 The downloads are not signed, so Windows and macOS may warn you the first time. If the firewall asks, allow Driftdrop on private networks, or other devices won't be able to connect.
 
+### Speed
+
+Weak Wi-Fi loses packets, and a single connection slows down with each one. Driftdrop therefore fetches files of 32 MB and more in a browser over four connections at once, and shows the speed. The browser holds the file until you choose **Save**, so it needs free space for two copies for a moment, and the page has to stay open with the screen on. **Use the browser's download instead** is slower on weak Wi-Fi, but doesn't need the page. Devices with the app fetch large files from each other the same way.
+
+A computer connected to the router by cable is always faster, because files then cross the Wi-Fi only once.
+
 ## On an Android phone
 
 Open `driftdrop-android.apk` on the phone. Android asks you to allow installs from the app you opened it with. It needs Android 8 or newer.

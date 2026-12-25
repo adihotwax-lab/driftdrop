@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -154,6 +155,7 @@ func (p *peers) client(id string, learned *string) *http.Client {
 			TLSHandshakeTimeout:   peerTimeout,
 			ResponseHeaderTimeout: pieceTimeout + 10*time.Second,
 			IdleConnTimeout:       30 * time.Second,
+			MaxIdleConnsPerHost:   wideLanes,
 		},
 	}
 }
@@ -378,18 +380,24 @@ func matchCode(a, b string) string {
 }
 
 func (p *peers) call(r *http.Request, n *peer, method, target string) (*http.Response, error) {
+	h := http.Header{}
+	for _, k := range []string{"Range", "If-Range"} {
+		if v := r.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	return p.callWith(r.Context(), viewerOf(r).id, n, method, target, h)
+}
+
+func (p *peers) callWith(ctx context.Context, from string, n *peer, method, target string, h http.Header) (*http.Response, error) {
 	p.mu.Lock()
 	addr := n.addr
 	p.mu.Unlock()
-	req, err := p.request(r.Context(), n.client, addr, method, target, viewerOf(r).id)
+	req, err := p.request(ctx, n.client, addr, method, target, from)
 	if err != nil {
 		return nil, err
 	}
-	for _, h := range []string{"Range", "If-Range"} {
-		if v := r.Header.Get(h); v != "" {
-			req.Header.Set(h, v)
-		}
-	}
+	maps.Copy(req.Header, h)
 	return n.client.Do(req)
 }
 
@@ -415,7 +423,8 @@ func (p *peers) relay(w http.ResponseWriter, r *http.Request, n *peer, inner, wh
 	if r.URL.Query().Get("view") == "1" {
 		q.Set("view", "1")
 	}
-	res, err := p.call(r, n, "GET", "/api/"+what+"?"+q.Encode())
+	target := "/api/" + what + "?" + q.Encode()
+	res, err := p.call(r, n, "GET", target)
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "That device is not connected right now.")
 		return
@@ -469,7 +478,14 @@ func (p *peers) relay(w http.ResponseWriter, r *http.Request, n *peer, inner, wh
 			status = res.StatusCode
 		}
 		w.WriteHeader(status)
-		if _, err := io.Copy(w, res.Body); err != nil {
+		if what == "file" && r.URL.Query().Get("view") != "1" {
+			err = copyWide(r.Context(), w, res, func(ctx context.Context, byteRange string) (*http.Response, error) {
+				return p.callWith(ctx, viewerOf(r).id, n, "GET", target, http.Header{"Range": {byteRange}})
+			})
+		} else {
+			_, err = io.Copy(w, res.Body)
+		}
+		if err != nil {
 			panic(http.ErrAbortHandler) // so that a cut-off file is not kept as whole
 		}
 	}
