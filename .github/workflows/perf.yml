@@ -1,0 +1,14 @@
+name: perf
+on: { push: { branches: [perf-experiment] } }
+jobs:
+  perf:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version: stable, cache: false }
+      - shell: bash
+        run: |
+          curl -sSfL -o wd.zip https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
+          unzip -q wd.zip
+          go build -o p.exe ./perf && ./p.exe "$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")"
