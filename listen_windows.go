@@ -34,7 +34,7 @@ func listenOn(addr string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := &joined{Listener: main, all: []net.Listener{main}, conns: make(chan net.Conn), done: make(chan struct{})}
+	j := &listeners{Listener: main, all: []net.Listener{main}, conns: make(chan net.Conn), done: make(chan struct{})}
 	port := strconv.Itoa(main.Addr().(*net.TCPAddr).Port)
 	for _, host := range []string{"127.0.0.1", "::1"} {
 		if ln, err := net.Listen("tcp", net.JoinHostPort(host, port)); err == nil {
@@ -47,8 +47,8 @@ func listenOn(addr string) (net.Listener, error) {
 	return j, nil
 }
 
-// joined accepts from several listeners as if they were one.
-type joined struct {
+// listeners accepts from several of them as if they were one.
+type listeners struct {
 	net.Listener
 	all   []net.Listener
 	conns chan net.Conn
@@ -56,7 +56,7 @@ type joined struct {
 	once  sync.Once
 }
 
-func (j *joined) accept(ln net.Listener) {
+func (j *listeners) accept(ln net.Listener) {
 	for {
 		c, err := ln.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -75,7 +75,7 @@ func (j *joined) accept(ln net.Listener) {
 	}
 }
 
-func (j *joined) Accept() (net.Conn, error) {
+func (j *listeners) Accept() (net.Conn, error) {
 	select {
 	case c := <-j.conns:
 		return c, nil
@@ -84,7 +84,7 @@ func (j *joined) Accept() (net.Conn, error) {
 	}
 }
 
-func (j *joined) Close() error {
+func (j *listeners) Close() error {
 	j.once.Do(func() {
 		close(j.done)
 		for _, ln := range j.all {
