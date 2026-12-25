@@ -190,13 +190,13 @@ func main() {
 		got, _ := windows.GetsockoptInt(s, windows.IPPROTO_TCP, 12)
 		fmt.Println("RESULT set", i, "->", got, err)
 	}
-	vs := []variant{{"now, 1 connection", 1, -1}, {"4 connections", 4, -1}, {"8 connections", 8, -1}}
+	vs := []variant{{"now, 1 connection", 1, -1}, {"4 connections", 4, -1}}
 	for _, a := range os.Args[2:] {
 		var n int
 		fmt.Sscan(a, &n)
 		vs = append(vs, variant{"1 connection, algorithm " + a, 1, n})
 	}
-	for _, sc := range []scene{{60, 6, 0, false}, {60, 6, .001, false}, {60, 6, .01, false}, {60, 30, .001, false}, {60, 30, .01, false}, {60, 30, .03, false}, {60, 6, 0, true}, {60, 30, .01, true}} {
+	for _, sc := range []scene{{60, 6, 0, false}, {60, 6, .01, false}, {60, 30, .001, false}, {60, 30, .01, false}, {60, 30, .01, true}} {
 		for _, v := range vs {
 			stop, drops := link(sc)
 			l, err := net.Listen("tcp4", "127.0.0.1:8200")

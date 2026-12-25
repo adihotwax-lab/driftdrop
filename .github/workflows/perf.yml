@@ -15,7 +15,4 @@ jobs:
           netsh int tcp show supplemental | sed 's/^/RESULT /' || true
           go build -o p.exe ./perf
           D="$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")"
-          ./p.exe "$D"
-          for t in internet internetcustom datacenter datacentercustom; do netsh int tcp set supplemental template=$t congestionprovider=bbr2 || echo RESULT bbr2 refused $t; done
-          echo RESULT ---- system-wide BBR2
-          ./p.exe "$D"
+          ./p.exe "$D" 1 2 3 4 5 6
