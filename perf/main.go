@@ -161,7 +161,7 @@ func main() {
 		conns           int
 	}
 	runs := []run{{"old, 1 connection (before)", os.Args[3], ip, 1}, {"new, 1 connection (locked)", os.Args[4], ip, 1}, {"old, 4 connections", os.Args[3], ip, 4}, {"new, 4 connections (after)", os.Args[4], ip, 4}}
-	for _, sc := range []scene{{0, 0, 0, false}, {60, 6, 0, false}, {60, 6, .01, false}, {60, 30, .001, false}, {60, 30, .01, false}, {60, 30, .03, false}, {60, 6, 0, true}, {60, 30, .01, true}, {300, 10, .001, false}} {
+	for _, sc := range []scene{{0, 0, 0, false}, {60, 6, .01, false}, {60, 30, .001, false}, {60, 30, .01, false}, {60, 30, .01, true}, {300, 10, .001, false}} {
 		rs := runs
 		if sc.rate == 0 {
 			rs = append(rs, run{"new, 1 connection, localhost", os.Args[4], "127.0.0.1", 1})

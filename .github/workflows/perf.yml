@@ -13,8 +13,9 @@ jobs:
           curl -sSfL -o wd.zip https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
           7z x wd.zip > /dev/null
           go build -o p.exe ./perf
+          grep -rh "USER_MTU" "/c/Program Files (x86)/Windows Kits/10/Include/"*/shared/ws2ipdef.h | sed 's/^/RESULT hdr /' || true
           git worktree add ../old origin/main && (cd ../old && go build -o "$GITHUB_WORKSPACE/old.exe" .)
-          git worktree add ../new origin/claude/faster-downloads && (cd ../new && go build -o "$GITHUB_WORKSPACE/new.exe" .)
+          git worktree add ../new origin/claude/faster-downloads && (cd ../new && go build -o "$GITHUB_WORKSPACE/new.exe" . && go test -v -run Listen . 2>&1 | sed "s/^/RESULT /")
           IP=$(powershell -c "(Get-NetIPConfiguration | ? IPv4DefaultGateway).IPv4Address.IPAddress" | tr -d '\r' | head -1)
           netsh advfirewall set allprofiles state off
           ./p.exe "$(cygpath -w "$PWD/WinDivert-2.2.2-A/x64/WinDivert.dll")" "$IP" ./old.exe ./new.exe
