@@ -1,5 +1,5 @@
 name: perf-ios
-on: { push: { branches: [perf-experiment], paths: ["perf/safari.py", ".github/workflows/perf-ios.yml"] } }
+on: { push: { branches: [perf-experiment], paths: ["perf/**", ".github/workflows/perf-ios.yml"] } }
 permissions: { contents: write }
 jobs:
   safari:
