@@ -66,10 +66,14 @@ button.name { border: 0; padding: 0; min-height: 0; justify-content: flex-start;
 a.name:hover, button.name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .meta { color: var(--soft); font-size: 15px; font-variant-numeric: tabular-nums; }
 .actions { grid-column: 3; grid-row: 1 / span 2; display: flex; }
-#people-list li, #activity-list li, #sending li { grid-template-columns: minmax(0, 1fr) auto; }
-#people-list .actions, #sending .actions { grid-column: 2; }
+#people-list li, #activity-list li, #sending li, #getting li { grid-template-columns: minmax(0, 1fr) auto; }
+#people-list .actions, #sending .actions, #getting .actions { grid-column: 2; }
 .actions .get { color: var(--buoy); }
 progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: var(--buoy); }
+#getting li { row-gap: 4px; }
+#getting .actions { gap: 6px; align-items: center; }
+.fast-note { grid-column: 1 / -1; color: var(--soft); font-size: 15px; text-wrap: pretty; }
+.fast-note button { border: 0; padding: 0; min-height: 0; font-size: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; display: inline; white-space: normal; text-align: left; }
 #empty { color: var(--soft); padding: 28px 0 12px; border-top: 1px solid var(--line); text-wrap: pretty; }
 
 .ask { background: var(--ink); color: var(--water); border-radius: 20px; padding: 18px 20px; }

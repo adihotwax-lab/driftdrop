@@ -265,14 +265,14 @@ func runningCopy(file string) (page, folder string) {
 
 func listen(port int) (net.Listener, error) {
 	if port != 0 {
-		return net.Listen("tcp", fmt.Sprintf(":%d", port))
+		return listenOn(fmt.Sprintf(":%d", port))
 	}
 	for p := defaultPort; p < defaultPort+20; p++ {
-		if ln, err := net.Listen("tcp", fmt.Sprintf(":%d", p)); err == nil {
+		if ln, err := listenOn(fmt.Sprintf(":%d", p)); err == nil {
 			return ln, nil
 		}
 	}
-	return net.Listen("tcp", ":0")
+	return listenOn(":0")
 }
 
 func printWelcome(s *server) {
